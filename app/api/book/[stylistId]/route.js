@@ -3,6 +3,7 @@ import { sendEmail } from '@/lib/resend-client'
 import { zonedTimeToUtcISO } from '@/lib/google-calendar'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
+import { smsEnabledFor } from '@/lib/send-sms'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,7 @@ function publicBusinessView(biz, stylistName, chatEnabled, canText) {
     contact_phone: biz?.contact_phone || null,
     services: Array.isArray(biz?.services) ? biz.services : [],
     chat_enabled: chatEnabled,
-    // Only true once the salon has its own number; free trials can't send texts yet.
+    // True when the platform can text this salon's customers (the SMS provider is set up).
     can_text: canText,
   }
 }
@@ -37,7 +38,7 @@ export async function GET(req, { params }) {
   const { data: biz } = await supabaseAdmin
     .from('business_settings').select('*').eq('stylist_id', stylistId).maybeSingle()
 
-  return Response.json(publicBusinessView(biz, stylist.name, isWebChatEnabled(stylist), !!stylist.twilio_number))
+  return Response.json(publicBusinessView(biz, stylist.name, isWebChatEnabled(stylist), smsEnabledFor(stylist)))
 }
 
 export async function POST(req, { params }) {
