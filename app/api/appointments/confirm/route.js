@@ -2,11 +2,13 @@ import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { createCalendarEvent, getFreeBusy, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
 import { sendSms } from '@/lib/send-sms'
+import { confirmationText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
 
-// Set to false to stop sending a text when the owner declines a request.
-const SEND_DECLINE_SMS = true
+// Off: the approved registration only covers "appointment confirmed" texts.
+// Turn on only after a decline sample has been approved by the SMS provider.
+const SEND_DECLINE_SMS = false
 
 // Texts go out only AFTER the owner acts, so a customer is never told
 // "confirmed" for something that isn't. Skipped (not failed) when the
@@ -14,12 +16,6 @@ const SEND_DECLINE_SMS = true
 async function notifyCustomer({ supabaseAdmin, stylist, reqRow, body }) {
   if (!reqRow.sms_consent) return { sent: false, reason: 'no_consent' }
   return sendSms({ supabaseAdmin, stylist, to: reqRow.phone_number, body, clientId: reqRow.client_id })
-}
-
-function formatWhen(iso, timeZone) {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  }).format(new Date(iso))
 }
 
 export async function POST(req) {
@@ -138,12 +134,14 @@ export async function POST(req) {
 
     // The calendar write already succeeded — a failed text must not turn
     // this into an error, so the result is just reported back to the owner.
-    const changeLine = biz?.contact_phone ? ` To change it, call ${biz.contact_phone}.` : ''
-    const addressLine = biz?.address ? ` Address: ${biz.address}.` : ''
-    const serviceLine = reqRow.service_type ? ` (${reqRow.service_type})` : ''
+    let customerName = null
+    if (reqRow.client_id) {
+      const { data: clientRow } = await supabaseAdmin.from('clients').select('name').eq('id', reqRow.client_id).maybeSingle()
+      customerName = clientRow?.name || null
+    }
     const sms = await notifyCustomer({
       supabaseAdmin, stylist, reqRow,
-      body: `${bizName}: Your appointment${serviceLine} is confirmed for ${formatWhen(startISO, timeZone)}.${addressLine}${changeLine} Reply STOP to opt out.`,
+      body: confirmationText({ name: customerName, startISO, timeZone }),
     })
     return Response.json({ success: true, sms })
   } catch (err) {
