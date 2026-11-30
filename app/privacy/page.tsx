@@ -6,7 +6,7 @@ export default function PrivacyPage() {
         <Link href="/" className="text-sm font-medium text-zinc-400 hover:text-black mb-8 inline-block">← Back to Home</Link>
         <h1 className="text-3xl font-bold mb-8">Privacy Policy</h1>
         <div className="prose prose-zinc text-zinc-600 space-y-6">
-          <p>Last updated: October 29, 2026</p>
+          <p>Last updated: November 30, 2026</p>
           <p>Welcome to Veloceia ("Veloceia," "we," "us," or "our"). Veloceia is an AI-powered scheduling and client-communication platform for salons and service businesses. This website and the Veloceia services (the "Service") are operated and legally owned by Xinwei (Tongxiang) E-Commerce Co., Ltd.</p>
           <p>This Privacy Policy explains what information we collect, how we use it, and the choices you have regarding your information.</p>
 
@@ -23,7 +23,7 @@ export default function PrivacyPage() {
           <p>We do not sell your personal information or your clients' personal information to third parties.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">3. How We Share Your Information</h2>
-          <p>We share information only with service providers that help us operate the Service, under contractual obligations restricting them from using it for their own purposes: SMS delivery providers such as Twilio and Alibaba Cloud (to send appointment notification text messages on your behalf), Supabase (to securely host application data), and AI/language model providers (to process voice-to-text, generate SMS reply drafts, and check calendar availability when suggesting appointment times).</p>
+          <p>We share information only with service providers that help us operate the Service, under contractual obligations restricting them from using it for their own purposes: Alibaba Cloud (to deliver appointment notification text messages on your behalf), Supabase (to securely host application data), and AI/language model providers (to process voice-to-text, generate SMS reply drafts, and check calendar availability when suggesting appointment times).</p>
           <p>Any data originating from Google Workspace APIs (including Google Calendar event details and free/busy availability data) that is shared with our AI/language model providers is used solely to perform the specific function you requested (such as checking for scheduling conflicts) and is never used by us, or by these providers, to train, retrain, or improve any machine learning or artificial intelligence model, whether foundational or otherwise.</p>
           <p>No mobile information will be shared with third parties/affiliates for marketing/promotional purposes. All other categories exclude text messaging originator opt-in data and consent; this information will not be shared with any third parties.</p>
 
