@@ -50,7 +50,6 @@ function OnboardingContent() {
   const [loading, setLoading] = useState(true)
   const [step, setStep] = useState(1)
   const [stylistId, setStylistId] = useState(null)
-  const [hasNumber, setHasNumber] = useState(false)
   const [calendarConnected, setCalendarConnected] = useState(false)
   const [existingBiz, setExistingBiz] = useState(null)
 
@@ -69,10 +68,9 @@ function OnboardingContent() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { router.replace('/login'); return }
       const { data: stylist } = await supabase.from('stylists')
-        .select('id, twilio_number, google_cal_refresh_token_encrypted').eq('auth_user_id', user.id).maybeSingle()
+        .select('id, google_cal_refresh_token_encrypted').eq('auth_user_id', user.id).maybeSingle()
       if (!stylist) { router.replace('/'); return }
       setStylistId(stylist.id)
-      setHasNumber(!!stylist.twilio_number)
       setCalendarConnected(!!stylist.google_cal_refresh_token_encrypted)
 
       const { data: biz } = await supabase.from('business_settings').select('*').eq('stylist_id', stylist.id).maybeSingle()
@@ -216,7 +214,7 @@ function OnboardingContent() {
             />
           )}
           {step === 4 && (
-            <LiveStep bookingUrl={bookingUrl} hasNumber={hasNumber} calendarConnected={calendarConnected} onDone={finish} />
+            <LiveStep bookingUrl={bookingUrl} calendarConnected={calendarConnected} onDone={finish} />
           )}
         </div>
       </div>
@@ -413,7 +411,7 @@ function CalendarStep({ connected, note, error, onConnect, onNext }) {
   )
 }
 
-function LiveStep({ bookingUrl, hasNumber, calendarConnected, onDone }) {
+function LiveStep({ bookingUrl, calendarConnected, onDone }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
