@@ -449,9 +449,7 @@ function LiveStep({ bookingUrl, hasNumber, calendarConnected, onDone }) {
         <p className={`${helper} mt-1.5`}>
           A request arrives → you get an email → you confirm it in your dashboard
           {calendarConnected ? ' and it lands in your calendar' : ' (connect your calendar first so confirming works)'}.
-          {hasNumber
-            ? ' Your customer is then texted the confirmed time.'
-            : ' On the free plan your customers aren’t texted automatically yet, so you reach them by phone — upgrade any time to get your own number.'}
+          {' Your customer is then sent a confirmation text, if they agreed to texts on your booking page.'}
         </p>
       </div>
 
