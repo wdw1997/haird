@@ -24,7 +24,7 @@ export async function GET(req) {
   const supabaseAdmin = getSupabaseAdmin()
   const { data: stylists, error } = await supabaseAdmin
     .from('stylists')
-    .select('id, name, email, plan_type, sms_used, sms_limit, bonus_sms, voice_used, voice_limit, bonus_voice, created_at, twilio_number')
+    .select('id, name, email, plan_type, sms_used, sms_limit, bonus_sms, voice_used, voice_limit, bonus_voice, created_at')
     .order('created_at', { ascending: false })
 
   if (error) return Response.json({ error: 'Failed to load stylists' }, { status: 500 })
@@ -58,7 +58,7 @@ export async function GET(req) {
       id: s.id, name: s.name, email: s.email, plan_type: s.plan_type || 'free',
       sms_used: s.sms_used || 0, sms_limit: (s.sms_limit || 0) + (s.bonus_sms || 0),
       voice_used: s.voice_used || 0, voice_limit: (s.voice_limit || 0) + (s.bonus_voice || 0),
-      created_at: s.created_at, has_number: !!s.twilio_number,
+      created_at: s.created_at,
     })),
   })
 }
