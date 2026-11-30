@@ -8,7 +8,7 @@ import { smsEnabledFor } from '@/lib/send-sms'
 export const dynamic = 'force-dynamic'
 
 // Only these fields are safe to expose on a public, unauthenticated page.
-// Never return stylist.email, twilio_number, tokens, etc. here.
+// Never return stylist.email, tokens, etc. here.
 function publicBusinessView(biz, stylistName, chatEnabled, canText) {
   return {
     business_name: biz?.business_name || stylistName || 'Book an appointment',
