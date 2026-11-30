@@ -88,7 +88,6 @@ function SettingsContent() {
   const [status, setStatus] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [planType, setPlanType] = useState('free')
-  const [hasNumber, setHasNumber] = useState(true)
   const [isCalendarConnected, setIsCalendarConnected] = useState(false)
 
   const [calendarEvents, setCalendarEvents] = useState([])
@@ -110,11 +109,10 @@ function SettingsContent() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const { data: stylist } = await supabase.from('stylists').select('id, plan_type, twilio_number, google_cal_refresh_token_encrypted').eq('auth_user_id', user.id).maybeSingle()
+      const { data: stylist } = await supabase.from('stylists').select('id, plan_type, google_cal_refresh_token_encrypted').eq('auth_user_id', user.id).maybeSingle()
       if (!stylist) return
       setStylistId(stylist.id)
       setPlanType(stylist.plan_type || 'free')
-      setHasNumber(!!stylist.twilio_number)
       setIsCalendarConnected(!!stylist.google_cal_refresh_token_encrypted)
 
       const { data: biz } = await supabase.from('business_settings').select('*').eq('stylist_id', stylist.id).maybeSingle()
@@ -282,7 +280,6 @@ function SettingsContent() {
       const phone = pendingRequests.find(r => r.id === requestId)?.phone_number || 'the customer'
       const why = {
         no_consent: `${phone} didn't agree to text messages (for example a callback request), so no text was sent — please tell them yourself.`,
-        no_sender_number: `no text was sent because texting isn't set up yet — please let ${phone} know yourself.`,
         not_configured: `no text was sent because texting isn't set up on the platform yet — please let ${phone} know yourself.`,
         opted_out: `no text was sent because ${phone} opted out of texts — please let them know yourself.`,
         invalid_number: `no text was sent because ${phone} isn't a valid mobile number — please contact them yourself.`,
@@ -582,20 +579,13 @@ function SettingsContent() {
 
           {activeTab === 'tools' && (
             <div className="space-y-4">
-              {!hasNumber && (
-                <div className={card}>
-                  <h3 className={`${sectionTitle} mb-1`}>💬 Try your AI assistant</h3>
-                  <p className={`${helper} mb-3.5`}>
-                    {planType === 'free'
-                      ? "You're on a free trial, so you don't have a dedicated phone number yet — but you can still test exactly how your AI assistant will respond to customers."
-                      : "Your number is still being set up. In the meantime, you can test your AI assistant here."}
-                  </p>
-                  <Link href="/demo" className={primaryBtn}>Open Demo Chat →</Link>
-                  {planType === 'free' && (
-                    <p className={`${helper} mt-3`}>🔒 Upgrade to a paid plan to activate your dedicated AI phone number and start texting with real customers.</p>
-                  )}
-                </div>
-              )}
+              <div className={card}>
+                <h3 className={`${sectionTitle} mb-1`}>💬 Try your AI assistant</h3>
+                <p className={`${helper} mb-3.5`}>
+                  Test how your AI assistant answers customers — it's the same assistant that chats on your booking page.
+                </p>
+                <Link href="/demo" className={primaryBtn}>Open Demo Chat →</Link>
+              </div>
 
               <div className={card}>
                 <h3 className={`${sectionTitle} mb-1`}>📞 Manually add appointment</h3>
