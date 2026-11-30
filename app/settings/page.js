@@ -282,7 +282,8 @@ function SettingsContent() {
       const phone = pendingRequests.find(r => r.id === requestId)?.phone_number || 'the customer'
       const why = {
         no_consent: `${phone} didn't agree to text messages (for example a callback request), so no text was sent — please tell them yourself.`,
-        no_sender_number: `no text was sent because your dedicated number isn't active yet — please let ${phone} know yourself.`,
+        no_sender_number: `no text was sent because texting isn't set up yet — please let ${phone} know yourself.`,
+        not_configured: `no text was sent because texting isn't set up on the platform yet — please let ${phone} know yourself.`,
         opted_out: `no text was sent because ${phone} opted out of texts — please let them know yourself.`,
         invalid_number: `no text was sent because ${phone} isn't a valid mobile number — please contact them yourself.`,
         send_failed: `the text to ${phone} couldn't be delivered — please let them know yourself.`,
