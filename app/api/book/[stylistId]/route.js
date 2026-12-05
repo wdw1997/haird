@@ -1,194 +1,421 @@
-import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { sendEmail } from '@/lib/resend-client'
-import { zonedTimeToUtcISO } from '@/lib/google-calendar'
-import { isWebChatEnabled } from '@/lib/web-chat'
-import { normalizeUsPhone } from '@/lib/phone'
-import { smsEnabledFor } from '@/lib/send-sms'
+'use client'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useParams } from 'next/navigation'
 
-export const dynamic = 'force-dynamic'
+const inputStyle = { padding: 12, borderRadius: 8, border: '1px solid #ccc', width: '100%', fontSize: 15, boxSizing: 'border-box', background: '#fff' }
+const labelStyle = { fontWeight: 600, marginTop: 16, marginBottom: 6, display: 'block', fontSize: 14 }
+const primaryBtn = (disabled) => ({
+  width: '100%', marginTop: 16, padding: 14, background: disabled ? '#999' : '#2563eb',
+  color: 'white', border: 'none', borderRadius: 8, fontSize: 16, fontWeight: 600,
+  cursor: disabled ? 'not-allowed' : 'pointer',
+})
 
-// Only these fields are safe to expose on a public, unauthenticated page.
-// Never return stylist.email, tokens, etc. here.
-function publicBusinessView(biz, stylistName, chatEnabled, canText) {
-  return {
-    business_name: biz?.business_name || stylistName || 'Book an appointment',
-    address: biz?.address || null,
-    contact_phone: biz?.contact_phone || null,
-    services: Array.isArray(biz?.services) ? biz.services : [],
-    chat_enabled: chatEnabled,
-    // True when the platform can text this salon's customers (the SMS provider is set up).
-    can_text: canText,
-  }
+// ---- date / time choices -------------------------------------------------
+// Native <input type="date"/"time"> draw their text in the visitor's browser
+// language (a Chinese browser shows 年/月/日), so the booking page uses plain
+// dropdowns with English labels instead. Values keep the same YYYY-MM-DD and
+// HH:mm shape the booking API already expects.
+const pad = (n) => String(n).padStart(2, '0')
+
+// US / Canada numbers only. Mirrors lib/phone.js (the server re-checks).
+function isValidUsPhone(input) {
+  let digits = String(input || '').replace(/[^\d]/g, '')
+  if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1)
+  return /^[2-9]\d{2}[2-9]\d{6}$/.test(digits)
 }
 
-function escapeHtml(v) {
-  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+function buildDateOptions(days = 60) {
+  const out = []
+  const start = new Date()
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+    out.push({
+      value: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      label: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+    })
+  }
+  return out
 }
 
-export async function GET(req, { params }) {
-  const { stylistId } = await params
-  const supabaseAdmin = getSupabaseAdmin()
-
-  const { data: stylist } = await supabaseAdmin
-    .from('stylists').select('*').eq('id', stylistId).maybeSingle()
-  if (!stylist) {
-    return Response.json({ error: 'Not found' }, { status: 404 })
+function buildTimeOptions() {
+  const out = []
+  for (let mins = 8 * 60; mins <= 20 * 60; mins += 30) {
+    const h = Math.floor(mins / 60)
+    const m = mins % 60
+    out.push({ value: `${pad(h)}:${pad(m)}`, label: `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}` })
   }
-
-  const { data: biz } = await supabaseAdmin
-    .from('business_settings').select('*').eq('stylist_id', stylistId).maybeSingle()
-
-  return Response.json(publicBusinessView(biz, stylist.name, isWebChatEnabled(stylist), smsEnabledFor(stylist)))
+  return out
 }
 
-export async function POST(req, { params }) {
-  const { stylistId } = await params
-  const supabaseAdmin = getSupabaseAdmin()
+// Opt-in. The first line is the exact sentence the carrier registration
+// requires (notification messages, naming the brand) and stays on its own
+// line; the required disclosures sit underneath in smaller type.
+const SMS_BRAND = 'Veloceia'
 
-  let body
-  try {
-    body = await req.json()
-  } catch {
-    return Response.json({ error: 'Invalid request' }, { status: 400 })
+function ConsentCheckbox({ biz, checked, onChange }) {
+  return (
+    <div style={{ marginTop: 18 }}>
+      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: 3 }} required />
+        <span style={{ fontSize: 14, color: '#222', fontWeight: 500 }}>
+          I agree to receive notification text message from {SMS_BRAND}.
+        </span>
+      </label>
+      <p style={{ fontSize: 12, color: '#777', margin: '8px 0 0 24px', lineHeight: 1.5 }}>
+        Appointment confirmations and updates from {biz?.business_name || 'this business'}, sent via {SMS_BRAND} (operated by
+        Xinwei (Tongxiang) E-Commerce Co., Ltd.). Message frequency varies. Message and data rates may apply.
+        Reply STOP to opt out, HELP for help. View our{' '}
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: '#2563eb', textDecoration: 'underline' }}>Privacy Policy</a>{' '}
+        and{' '}
+        <a href="/terms" target="_blank" rel="noopener noreferrer" style={{ color: '#2563eb', textDecoration: 'underline' }}>Terms of Service</a>.
+      </p>
+    </div>
+  )
+}
+
+// Name / phone / consent are shared by both ways of booking, so switching
+// tabs never makes the customer type them again.
+function ContactFields({ biz, contact, setContact }) {
+  return (
+    <>
+      <label style={{ ...labelStyle, marginTop: 0 }}>Your name</label>
+      <input style={inputStyle} placeholder="Jane Smith" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
+      <label style={labelStyle}>Phone number *</label>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ ...inputStyle, width: 64, flex: 'none', textAlign: 'center', background: '#f5f5f5', color: '#444', fontWeight: 600 }} aria-label="Country code">+1</div>
+        <input style={{ ...inputStyle, flex: 1, width: 'auto' }} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="(555) 123-4567" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} required />
+      </div>
+    </>
+  )
+}
+
+// AI chat. Name + phone + consent come from the shared fields above; the chat
+// starts once they're filled in.
+function ChatBox({ stylistId, biz, contact, setContact }) {
+  // The conversation is kept in sessionStorage so a refresh (or switching apps
+  // and coming back) in the same browser tab carries on where it left off.
+  // It is per tab and disappears when the tab is closed.
+  const storeKey = `veloceia_chat_${stylistId}`
+  const saved = useMemo(() => {
+    try { return JSON.parse(sessionStorage.getItem(storeKey) || 'null') } catch { return null }
+  }, [storeKey])
+  const [sessionId] = useState(() => saved?.sessionId || crypto.randomUUID())
+  const [started, setStarted] = useState(!!saved?.started)
+  const [gateError, setGateError] = useState('')
+  const [messages, setMessages] = useState(Array.isArray(saved?.messages) ? saved.messages : [])
+  const [input, setInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const [requested, setRequested] = useState(!!saved?.requested)
+  const [unavailable, setUnavailable] = useState(false)
+  const bottomRef = useRef(null)
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, sending])
+  useEffect(() => {
+    try { sessionStorage.setItem(storeKey, JSON.stringify({ sessionId, started, messages, requested })) } catch {}
+  }, [storeKey, sessionId, started, messages, requested])
+
+  const startChat = (e) => {
+    e.preventDefault()
+    if (!isValidUsPhone(contact.phone)) { setGateError('Please enter a valid US phone number.'); return }
+    if (!contact.agreed) { setGateError('Please check the box to agree to receive text messages.'); return }
+    setGateError('')
+    setStarted(true)
+    setMessages([{ role: 'assistant', text: `Hi${contact.name ? ` ${contact.name.split(' ')[0]}` : ''}! I can help you book at ${biz?.business_name || 'the salon'}. What service are you looking for, and when would you like to come?` }])
   }
 
-  // Two kinds of request share this endpoint: the regular form booking, and
-  // a "call me back" request (no time picked, no text-message consent needed —
-  // the owner phones the customer).
-  const isCallback = body.type === 'callback'
-
-  const phone = (body.phone || '').trim()
-  const name = (body.name || '').trim().slice(0, 100)
-  const message = (body.message || '').trim().slice(0, 500)
-  const service = (body.service || '').trim().slice(0, 100)
-  const date = (body.date || '').trim()
-  const time = (body.time || '').trim()
-  const callWindow = (body.callWindow || '').trim().slice(0, 100)
-  const durationMin = Number(body.duration) || 60
-  const agreed = body.agreed === true
-
-  // US / Canada numbers only — that's what the text-message registration covers.
-  const normalizedPhone = normalizeUsPhone(phone)
-  if (!normalizedPhone) {
-    return Response.json({ error: 'Please enter a valid US phone number.' }, { status: 400 })
-  }
-  if (!isCallback) {
-    // The customer picks a preferred time up front now, instead of leaving
-    // requested_start/end null until the owner manually sets one later —
-    // that's what let old requests reach "Confirm" with no time on file.
-    if (!date || !time) {
-      return Response.json({ error: 'Please choose a preferred date and time.' }, { status: 400 })
-    }
-    // The opt-in checkbox/language is what makes this page valid for carrier
-    // toll-free verification — a submission without explicit consent doesn't
-    // get treated as consent to text this number.
-    if (!agreed) {
-      return Response.json({ error: 'Please confirm you agree to receive text messages.' }, { status: 400 })
-    }
-  }
-
-  const { data: stylist } = await supabaseAdmin
-    .from('stylists').select('id, name, email').eq('id', stylistId).maybeSingle()
-  if (!stylist) {
-    return Response.json({ error: 'Not found' }, { status: 404 })
-  }
-
-  // normalizedPhone (E.164) lines up with how numbers arrive via SMS, so it can
-  // be matched against the same clients row later.
-
-  // Basic abuse protection for a public endpoint: each request emails the
-  // owner, so cap how many one number / one page can create per hour.
-  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-  const [{ count: fromThisPhone }, { count: forThisStylist }] = await Promise.all([
-    supabaseAdmin.from('appointment_requests').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).eq('phone_number', normalizedPhone).gte('created_at', hourAgo),
-    supabaseAdmin.from('appointment_requests').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).gte('created_at', hourAgo),
-  ])
-  if ((fromThisPhone || 0) >= 3 || (forThisStylist || 0) >= 40) {
-    return Response.json({ error: 'Too many requests right now — please try again a little later or call us.' }, { status: 429 })
-  }
-
-  const { data: biz } = await supabaseAdmin
-    .from('business_settings').select('timezone').eq('stylist_id', stylistId).maybeSingle()
-  const timeZone = biz?.timezone || 'America/New_York'
-
-  let requestedStartISO = null
-  let requestedEndISO = null
-  if (!isCallback) {
+  const send = async () => {
+    const text = input.trim()
+    if (!text || sending || unavailable) return
+    setInput('')
+    setMessages(prev => [...prev, { role: 'customer', text }])
+    setSending(true)
     try {
-      requestedStartISO = zonedTimeToUtcISO(date, time, timeZone)
-      requestedEndISO = new Date(new Date(requestedStartISO).getTime() + durationMin * 60000).toISOString()
+      const res = await fetch(`/api/book/${stylistId}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, message: text, name: contact.name, phone: contact.phone, agreed: contact.agreed }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        if (res.status === 403) setUnavailable(true)
+        setMessages(prev => [...prev, { role: 'system', text: data.message || data.error || 'Something went wrong. Please try again.' }])
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', text: data.reply }])
+        if (data.requested) setRequested(true)
+      }
     } catch {
-      return Response.json({ error: 'That date/time looks invalid — please try again.' }, { status: 400 })
+      setMessages(prev => [...prev, { role: 'system', text: 'Something went wrong. Please try again.' }])
     }
-    if (new Date(requestedStartISO).getTime() < Date.now()) {
-      return Response.json({ error: 'Please choose a date and time in the future.' }, { status: 400 })
+    setSending(false)
+  }
+
+  if (!started) {
+    return (
+      <form onSubmit={startChat}>
+        <p style={{ fontSize: 13, color: '#666', margin: '0 0 14px' }}>
+          Chat to find a time — {biz?.business_name || 'the salon'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
+        </p>
+        <ContactFields biz={biz} contact={contact} setContact={setContact} />
+        <ConsentCheckbox biz={biz} checked={contact.agreed} onChange={(v) => setContact({ ...contact, agreed: v })} />
+        {gateError && <p style={{ color: '#d93025', fontSize: 13, marginTop: 12 }}>{gateError}</p>}
+        <button type="submit" style={primaryBtn(false)}>Start chat</button>
+      </form>
+    )
+  }
+
+  return (
+    <>
+      <div style={{ height: 320, overflowY: 'auto', border: '1px solid #eee', borderRadius: 10, padding: 12, background: '#fafafa' }}>
+        {messages.map((m, i) => (
+          <div key={i} style={{ display: 'flex', justifyContent: m.role === 'customer' ? 'flex-end' : 'flex-start', marginBottom: 8 }}>
+            <div style={{
+              maxWidth: '80%', padding: '8px 12px', borderRadius: 14, fontSize: 14, lineHeight: 1.4,
+              background: m.role === 'customer' ? '#2563eb' : m.role === 'system' ? '#fef3c7' : 'white',
+              color: m.role === 'customer' ? 'white' : m.role === 'system' ? '#92400e' : '#111',
+              border: m.role === 'assistant' ? '1px solid #e5e5e5' : 'none',
+            }}>{m.text}</div>
+          </div>
+        ))}
+        {sending && <div style={{ color: '#999', fontSize: 13 }}>Typing...</div>}
+        <div ref={bottomRef} />
+      </div>
+      {requested && (
+        <p style={{ fontSize: 13, color: '#166534', background: '#f0fdf4', borderRadius: 8, padding: '8px 12px', margin: '10px 0 0' }}>
+          ✅ Request sent. {biz?.business_name || 'The salon'} {biz?.can_text ? "will text you once it's confirmed." : 'will contact you to confirm.'}
+        </p>
+      )}
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <input
+          value={input}
+          maxLength={500}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && send()}
+          placeholder="Type a message..."
+          style={{ ...inputStyle, flex: 1, width: 'auto' }}
+          disabled={sending || unavailable}
+        />
+        <button onClick={send} disabled={sending || unavailable || !input.trim()}
+          style={{ padding: '0 18px', background: sending || !input.trim() ? '#ccc' : '#2563eb', color: 'white', border: 'none', borderRadius: 8, fontWeight: 600 }}>
+          Send
+        </button>
+      </div>
+    </>
+  )
+}
+
+export default function PublicBookingPage() {
+  const { stylistId } = useParams()
+
+  const [biz, setBiz] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
+  const [mode, setMode] = useState('chat') // 'chat' | 'form'
+
+  // shared by both modes
+  const [contact, setContact] = useState({ name: '', phone: '', agreed: false })
+  // form-only
+  const [form, setForm] = useState({ service: '', message: '', date: '', time: '', duration: 60 })
+  const [submitting, setSubmitting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [error, setError] = useState('')
+
+  // Name / phone / consent survive a refresh in the same tab too (see ChatBox).
+  const contactKey = `veloceia_contact_${stylistId}`
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(contactKey) || 'null')
+      if (saved && typeof saved === 'object') setContact({ name: saved.name || '', phone: saved.phone || '', agreed: !!saved.agreed })
+    } catch {}
+  }, [contactKey])
+  useEffect(() => {
+    try { sessionStorage.setItem(contactKey, JSON.stringify(contact)) } catch {}
+  }, [contactKey, contact])
+
+  const dateOptions = useMemo(() => buildDateOptions(), [])
+  const timeOptions = useMemo(() => buildTimeOptions(), [])
+
+  useEffect(() => {
+    if (!stylistId) return
+    fetch(`/api/book/${stylistId}`)
+      .then(async (res) => {
+        if (!res.ok) { setNotFound(true); return }
+        setBiz(await res.json())
+      })
+      .catch(() => setNotFound(true))
+      .finally(() => setLoading(false))
+  }, [stylistId])
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setError('')
+
+    if (!isValidUsPhone(contact.phone)) {
+      setError('Please enter a valid US phone number.')
+      return
     }
+    if (!form.date || !form.time) {
+      setError('Please choose a preferred date and time.')
+      return
+    }
+    if (!contact.agreed) {
+      setError('Please check the box to agree to receive text messages.')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const res = await fetch(`/api/book/${stylistId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...form, name: contact.name, phone: contact.phone, agreed: contact.agreed }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error || 'Something went wrong. Please try again.')
+        setSubmitting(false)
+        return
+      }
+      setSubmitted(true)
+    } catch {
+      setError('Something went wrong. Please try again.')
+    }
+    setSubmitting(false)
   }
 
-  let matchedClientId = null
-  const { data: existingClient } = await supabaseAdmin
-    .from('clients').select('id').eq('phone_number', normalizedPhone).eq('stylist_id', stylistId).maybeSingle()
-  if (existingClient) {
-    matchedClientId = existingClient.id
-  } else {
-    const { data: newClient } = await supabaseAdmin
-      .from('clients').insert({ stylist_id: stylistId, phone_number: normalizedPhone, name: name || null, channel: 'web' })
-      .select('id').single()
-    if (newClient) matchedClientId = newClient.id
+  if (loading) {
+    return <div style={{ padding: 40, textAlign: 'center', color: '#666' }}>Loading...</div>
   }
 
-  const notes = isCallback
-    ? `Callback request${callWindow ? ` — best time to call: ${callWindow}` : ''}${message ? `\n${message}` : ''}`
-    : (message || null)
-
-  const { data: request, error } = await supabaseAdmin
-    .from('appointment_requests')
-    .insert({
-      stylist_id: stylistId,
-      client_id: matchedClientId,
-      phone_number: normalizedPhone,
-      service_type: service || null,
-      notes,
-      status: 'pending',
-      requested_start: requestedStartISO,
-      requested_end: requestedEndISO,
-      source: isCallback ? 'callback' : 'form',
-      // Only the form's checkbox is consent to be texted.
-      sms_consent: !isCallback && agreed,
-    })
-    .select('id').single()
-
-  if (error) {
-    console.error('Failed to save booking request:', error)
-    return Response.json({ error: 'Something went wrong. Please try again.' }, { status: 500 })
+  if (notFound) {
+    return (
+      <div style={{ padding: 40, textAlign: 'center', color: '#666' }}>
+        This booking page isn't available.
+      </div>
+    )
   }
 
-  // Best-effort notification — the request is already saved even if the email fails.
-  if (stylist.email) {
-    const safe = { name: escapeHtml(name || 'Not provided'), phone: escapeHtml(normalizedPhone), message: escapeHtml(message) }
-    await sendEmail({
-      to: stylist.email,
-      subject: isCallback
-        ? `Callback request from ${name || normalizedPhone}`
-        : `New booking request from ${name || normalizedPhone}`,
-      html: isCallback
-        ? `<p>A customer asked you to call them back.</p>
-          <p><strong>Name:</strong> ${safe.name}<br/>
-          <strong>Phone:</strong> ${safe.phone}<br/>
-          <strong>Best time to call:</strong> ${escapeHtml(callWindow || 'Not specified')}</p>
-          ${message ? `<p><strong>Message:</strong> ${safe.message}</p>` : ''}
-          <p>After you've agreed a time on the phone, enter it and confirm in <a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">your dashboard</a>.</p>`
-        : `<p>You have a new request from your booking page.</p>
-          <p><strong>Name:</strong> ${safe.name}<br/>
-          <strong>Phone:</strong> ${safe.phone}<br/>
-          <strong>Service:</strong> ${escapeHtml(service || 'Not specified')}<br/>
-          <strong>Requested time:</strong> ${escapeHtml(date)} ${escapeHtml(time)} (${escapeHtml(timeZone)})</p>
-          ${message ? `<p><strong>Message:</strong> ${safe.message}</p>` : ''}
-          <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">View in your dashboard</a></p>`,
-    })
+  if (submitted) {
+    return (
+      <div style={{ maxWidth: 480, margin: '80px auto', padding: 32, textAlign: 'center' }}>
+        <div style={{ fontSize: 40, marginBottom: 12 }}>✅</div>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>Request received!</h1>
+        <p style={{ color: '#666', fontSize: 15 }}>
+          Thanks{contact.name ? `, ${contact.name}` : ''}! {biz?.business_name || 'We'} {biz?.can_text ? 'will text you' : 'will contact you'} shortly to confirm
+          {form.date && form.time ? ' your requested time' : ''}.
+        </p>
+      </div>
+    )
   }
 
-  return Response.json({ success: true, id: request.id })
+  const chatEnabled = !!biz?.chat_enabled
+  // The salon's address is often saved with a trailing comma.
+  const address = (biz?.address || '').replace(/[,\s]+$/, '')
+  const dial = (biz?.contact_phone || '').replace(/[^\d+]/g, '')
+  const showForm = !chatEnabled || mode === 'form'
+  const showChat = chatEnabled && mode === 'chat'
+
+  const tabStyle = (active) => ({
+    flex: 1, padding: '10px 8px', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+    background: active ? '#fff' : 'transparent', color: active ? '#111' : '#666',
+    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
+  })
+
+  return (
+    <div style={{ maxWidth: 480, margin: '0 auto', padding: '40px 24px' }}>
+      <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: '-0.03em', color: '#111', marginBottom: 14 }}>Veloceia.</div>
+      <h1 style={{ fontSize: 26, marginBottom: 4 }}>{biz?.business_name || 'Book an appointment'}</h1>
+      {(address || biz?.contact_phone) && (
+        <p style={{ color: '#666', fontSize: 14, marginTop: 0, marginBottom: 0 }}>
+          {address && <span>📍 {address}</span>}
+          {address && biz?.contact_phone && <span> · </span>}
+          {biz?.contact_phone && (
+            <a href={`tel:${dial}`} style={{ color: '#2563eb', textDecoration: 'none', fontWeight: 500 }}>📞 {biz.contact_phone}</a>
+          )}
+        </p>
+      )}
+
+      {biz?.services?.length > 0 && (
+        <div style={{ margin: '16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {biz.services.map((s, i) => (
+            <span key={i} style={{ background: '#f1f1f1', borderRadius: 20, padding: '4px 12px', fontSize: 13, color: '#444' }}>
+              {typeof s === 'string' ? s : s.name}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {chatEnabled && (
+        <div style={{ display: 'flex', gap: 4, background: '#f1f1f1', borderRadius: 10, padding: 4, marginTop: 8 }}>
+          <button type="button" style={tabStyle(mode === 'chat')} onClick={() => setMode('chat')}>💬 Chat with AI</button>
+          <button type="button" style={tabStyle(mode === 'form')} onClick={() => setMode('form')}>📝 Quick form</button>
+        </div>
+      )}
+
+      <div style={{ marginTop: 18 }}>
+        {/* Kept mounted (just hidden) so an ongoing chat isn't lost when someone peeks at the form. */}
+        {chatEnabled && (
+          <div style={{ display: showChat ? 'block' : 'none' }}>
+            <ChatBox stylistId={stylistId} biz={biz} contact={contact} setContact={setContact} />
+          </div>
+        )}
+
+        {showForm && (
+          <form onSubmit={handleSubmit}>
+            <p style={{ fontSize: 13, color: '#666', margin: '0 0 14px' }}>
+              Request a time — {biz?.business_name || 'the salon'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
+            </p>
+            <ContactFields biz={biz} contact={contact} setContact={setContact} />
+
+            <label style={labelStyle}>What are you looking for?</label>
+            <input
+              style={inputStyle}
+              placeholder="e.g. Haircut, Color, Balayage"
+              value={form.service}
+              onChange={(e) => setForm({ ...form, service: e.target.value })}
+            />
+
+            <label style={labelStyle}>When would you like to come?</label>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <select style={{ ...inputStyle, flex: 1.2 }} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required aria-label="Preferred date">
+                <option value="">Choose a date</option>
+                {dateOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <select style={{ ...inputStyle, flex: 1 }} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} required aria-label="Preferred time">
+                <option value="">Choose a time</option>
+                {timeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </div>
+
+            <label style={labelStyle}>Appointment length</label>
+            <select
+              style={inputStyle}
+              value={form.duration}
+              onChange={(e) => setForm({ ...form, duration: Number(e.target.value) })}
+            >
+              <option value={30}>30 minutes</option>
+              <option value={60}>60 minutes</option>
+              <option value={90}>90 minutes</option>
+              <option value={120}>120 minutes</option>
+            </select>
+
+            <label style={labelStyle}>Anything else we should know? (optional)</label>
+            <textarea
+              style={{ ...inputStyle, height: 70, resize: 'vertical' }}
+              placeholder="Preferred day/time, any details..."
+              value={form.message}
+              onChange={(e) => setForm({ ...form, message: e.target.value })}
+            />
+
+            <ConsentCheckbox biz={biz} checked={contact.agreed} onChange={(v) => setContact({ ...contact, agreed: v })} />
+
+            {error && <p style={{ color: '#d93025', fontSize: 13, marginTop: 12 }}>{error}</p>}
+
+            <button type="submit" disabled={submitting} style={{ ...primaryBtn(submitting), marginTop: 20 }}>
+              {submitting ? 'Sending...' : 'Book Now'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
 }
