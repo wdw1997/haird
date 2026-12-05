@@ -4,6 +4,7 @@ import { checkAndNotifyQuota } from '@/lib/quota'
 import { generateAssistantReply } from '@/lib/ai-reply'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
+import { matchSimpleQuestion } from '@/lib/templates'
 
 export const dynamic = 'force-dynamic'
 const CHANNEL = 'web'
@@ -11,9 +12,15 @@ const CHANNEL = 'web'
 // Limits for this public, unauthenticated endpoint. Every message costs an AI
 // call that is billed against the salon's quota, so abuse protection matters.
 const MAX_MESSAGE_CHARS = 500
-const PER_SESSION_PER_HOUR = 25
+const PER_SESSION_PER_HOUR = 40
+const PER_SESSION_PER_DAY = 80
 const PER_IP_PER_HOUR = 40
+const PER_IP_PER_DAY = 120
 const PER_SALON_PER_HOUR = 300
+// The Nth identical message in a row is treated as a bot / harassment, like the old SMS assistant did.
+const REPEAT_THRESHOLD = 3
+
+const normalizeText = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -65,21 +72,30 @@ export async function POST(req, { params }) {
 
   // Rate limits: per browser session, per IP, and per salon.
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
   const ipHash = createHash('sha256').update(clientIp(req)).digest('hex').slice(0, 32)
   const historyKey = `web-${sessionId}`
 
-  const [sessionHits, ipHits, salonHits] = await Promise.all([
-    supabaseAdmin.from('messages').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound').gte('created_at', hourAgo),
-    supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
-      .eq('ip_hash', ipHash).gte('created_at', hourAgo),
-    supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).gte('created_at', hourAgo),
+  const count = (q) => q.then(r => r.count || 0)
+  const [sessionHour, sessionDay, ipHour, ipDay, salonHour] = await Promise.all([
+    count(supabaseAdmin.from('messages').select('id', { count: 'exact', head: true })
+      .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound').gte('created_at', hourAgo)),
+    count(supabaseAdmin.from('messages').select('id', { count: 'exact', head: true })
+      .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound').gte('created_at', dayAgo)),
+    count(supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
+      .eq('ip_hash', ipHash).gte('created_at', hourAgo)),
+    count(supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
+      .eq('ip_hash', ipHash).gte('created_at', dayAgo)),
+    count(supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
+      .eq('stylist_id', stylistId).gte('created_at', hourAgo)),
   ])
-  if ((sessionHits.count || 0) >= PER_SESSION_PER_HOUR
-    || (ipHits.count || 0) >= PER_IP_PER_HOUR
-    || (salonHits.count || 0) >= PER_SALON_PER_HOUR) {
-    return Response.json({ error: 'rate_limited', message: 'Lots of messages in a short time — please try again a bit later, or use the booking form.' }, { status: 429 })
+  if (sessionHour >= PER_SESSION_PER_HOUR || sessionDay >= PER_SESSION_PER_DAY
+    || ipHour >= PER_IP_PER_HOUR || ipDay >= PER_IP_PER_DAY
+    || salonHour >= PER_SALON_PER_HOUR) {
+    return Response.json({
+      error: 'rate_limited',
+      message: "You've reached the chat limit for now — please use the Quick form tab or call the salon.",
+    }, { status: 429 })
   }
   await supabaseAdmin.from('web_chat_hits').insert({ ip_hash: ipHash, stylist_id: stylistId })
 
@@ -97,9 +113,33 @@ export async function POST(req, { params }) {
     if (newClient) matchedClientId = newClient.id
   }
 
+  // The same message over and over in a row is a bot or harassment, not a
+  // conversation — answer without an AI call (and without using any allowance).
+  const { data: recentInbound } = await supabaseAdmin.from('messages').select('body')
+    .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound')
+    .order('created_at', { ascending: false }).limit(REPEAT_THRESHOLD)
+  if (recentInbound?.length === REPEAT_THRESHOLD
+    && recentInbound.every(m => normalizeText(m.body) === normalizeText(message))) {
+    const callLine = biz?.contact_phone ? ` call ${biz.contact_phone} or` : ''
+    return Response.json({
+      reply: `It looks like that message was sent a few times. For anything urgent, please${callLine} use the Quick form tab.`,
+      requested: false,
+    })
+  }
+
   await supabaseAdmin.from('messages').insert({
     stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'inbound', body: message,
   })
+
+  // Plain lookups (hours, address, phone) are answered straight from the salon's
+  // settings: no AI call, nothing deducted from the monthly allowance.
+  const templateReply = matchSimpleQuestion(message, biz)
+  if (templateReply) {
+    await supabaseAdmin.from('messages').insert({
+      stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: templateReply,
+    })
+    return Response.json({ reply: templateReply, requested: false })
+  }
 
   // Anyone can type any phone number here, so the AI is deliberately given
   // NO stored client details (formulas, history) and a history scoped to this
