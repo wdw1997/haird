@@ -2,7 +2,7 @@ import { whisperClient, STT_MODEL } from '@/lib/whisper-client'
 import { qwen, QWEN_MODEL } from '@/lib/qwen-client'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@supabase/supabase-js'
-import { isQuotaExceeded, checkAndNotifyQuota } from '@/lib/quota'
+import { isQuotaExceeded, quotaReason, quotaMessage, consumeQuota, refundQuota } from '@/lib/quota'
 
 export async function POST(req) {
   const supabaseAdmin = getSupabaseAdmin()
@@ -25,8 +25,9 @@ export async function POST(req) {
     return Response.json({ error: 'Account not found' }, { status: 404 })
   }
 
+  // Quick early "no" without touching the database again.
   if (isQuotaExceeded(stylist, 'voice')) {
-    return Response.json({ error: 'Your monthly voice quota is used up — please buy a top-up pack or upgrade your plan' }, { status: 403 })
+    return Response.json({ error: quotaMessage(quotaReason(stylist, 'voice'), 'voice') }, { status: 403 })
   }
 
   const formData = await req.formData()
@@ -35,6 +36,14 @@ export async function POST(req) {
   if (!audioFile) {
     return Response.json({ error: 'No audio file received' }, { status: 400 })
   }
+
+  // Reserve one voice unit atomically BEFORE the paid speech/AI calls.
+  const spent = await consumeQuota(supabaseAdmin, stylist, 'voice')
+  if (!spent.ok) {
+    return Response.json({ error: quotaMessage(spent.reason, 'voice') }, { status: 403 })
+  }
+
+  try {
 
   const transcription = await whisperClient.audio.transcriptions.create({
     file: audioFile,
@@ -85,9 +94,11 @@ export async function POST(req) {
     saved = !error
   }
 
-  const newUsed = stylist.voice_used + 1
-  await supabaseAdmin.from('stylists').update({ voice_used: newUsed }).eq('id', stylist.id)
-  await checkAndNotifyQuota(supabaseAdmin, stylist, 'voice', newUsed)
-
   return Response.json({ transcript: text, extracted, saved, needsClientLink: !resolvedClientId })
+  } catch (err) {
+    // Transcription / AI failed: the owner got nothing, so don't charge them.
+    console.error('process-audio failed:', err)
+    await refundQuota(supabaseAdmin, stylist, 'voice')
+    return Response.json({ error: 'Could not process the recording — please try again.' }, { status: 500 })
+  }
 }
