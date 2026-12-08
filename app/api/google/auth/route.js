@@ -44,6 +44,10 @@ export async function GET(req) {
     scope: [
       'https://www.googleapis.com/auth/calendar.events',
       'https://www.googleapis.com/auth/calendar.freebusy',
+      // Identity only (no calendar data): tells us WHICH Google account connected,
+      // so one Google account can claim the unlock bonus just once.
+      'openid',
+      'email',
     ],
     prompt: 'consent',
     state,
