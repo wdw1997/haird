@@ -15,7 +15,7 @@ export default function TermsPage() {
           <p>Veloceia provides AI-powered scheduling and client-communication tools designed specifically for hairdressers and salon professionals, including online booking requests (through a booking page and an AI chat assistant), voice formula recording, and text message (SMS) appointment notifications.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">3. Subscriptions and Payments</h2>
-          <p>We offer Free, Pro ($30/month), and Team ($60/month) plans. Payments are processed securely via Creem. You can cancel your subscription at any time.</p>
+          <p>We offer a free 21-day trial and a Pro plan ($30/month); a Team plan ($60/month) is planned. You can also buy a one-time top-up pack ($9.90). Payments are processed securely via Creem. You can cancel your subscription at any time.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">4. Text Messaging (SMS) Program</h2>
           <p><strong>Program description.</strong> Veloceia sends appointment notification text messages on behalf of the salons that use the Service, such as confirmation that a requested appointment time has been confirmed or declined. Messages are sent only to people who have asked a salon to book an appointment and have agreed to receive them.</p>
