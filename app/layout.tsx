@@ -20,7 +20,7 @@ const FRAUNCES_CSS = "https://fonts.googleapis.com/css2?family=Fraunces:wght@500
 export const metadata: Metadata = {
   title: "Veloceia — AI Front Desk for Salons",
   description:
-    "Veloceia is an AI assistant for salons and stylists: record client formulas by voice, auto-reply to booking texts, and sync appointments with Google Calendar.",
+    "Veloceia is an AI assistant for salons and stylists: record client formulas by voice, answer booking questions with an AI chat on your booking page, and sync appointments with Google Calendar.",
 };
 
 export default function RootLayout({
