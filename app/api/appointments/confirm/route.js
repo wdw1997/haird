@@ -34,7 +34,7 @@ export async function POST(req) {
   }
 
   const { data: stylist } = await supabaseAdmin
-    .from('stylists').select('id, name').eq('auth_user_id', userData.user.id).maybeSingle()
+    .from('stylists').select('*').eq('auth_user_id', userData.user.id).maybeSingle()
   if (!stylist) {
     return Response.json({ error: 'Account not found' }, { status: 404 })
   }
