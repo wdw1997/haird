@@ -1,151 +1,65 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { createCalendarEvent, getFreeBusy, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
-import { sendSms } from '@/lib/send-sms'
-import { confirmationText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
 
-// Off: the approved registration only covers "appointment confirmed" texts.
-// Turn on only after a decline sample has been approved by the SMS provider.
-const SEND_DECLINE_SMS = false
+// Rough estimated MRR per plan — for a dashboard number, not for accounting.
+// Doesn't account for proration, top-up pack revenue, refunds, etc.
+const PLAN_MRR = { free: 0, pro: 30, team: 60 }
 
-// Texts go out only AFTER the owner acts, so a customer is never told
-// "confirmed" for something that isn't. Skipped (not failed) when the
-// customer never agreed to be texted — e.g. a callback request.
-async function notifyCustomer({ supabaseAdmin, stylist, reqRow, body }) {
-  if (!reqRow.sms_consent) return { sent: false, reason: 'no_consent' }
-  return sendSms({ supabaseAdmin, stylist, to: reqRow.phone_number, body, clientId: reqRow.client_id })
-}
-
-export async function POST(req) {
-  const supabaseAdmin = getSupabaseAdmin()
-
+export async function GET(req) {
   const authHeader = req.headers.get('authorization')
   const token = authHeader?.replace('Bearer ', '')
-  if (!token) {
-    return Response.json({ error: 'Please log in first' }, { status: 401 })
-  }
+  if (!token) return Response.json({ error: 'Please log in first' }, { status: 401 })
 
   const supabaseAuth = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
   const { data: userData, error: authError } = await supabaseAuth.auth.getUser(token)
-  if (authError || !userData?.user) {
-    return Response.json({ error: 'Session expired' }, { status: 401 })
+  if (authError || !userData?.user) return Response.json({ error: 'Session expired' }, { status: 401 })
+
+  const adminEmails = (process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)
+  if (!adminEmails.includes((userData.user.email || '').toLowerCase())) {
+    return Response.json({ error: 'Not authorized' }, { status: 403 })
   }
 
-  const { data: stylist } = await supabaseAdmin
-    .from('stylists').select('*').eq('auth_user_id', userData.user.id).maybeSingle()
-  if (!stylist) {
-    return Response.json({ error: 'Account not found' }, { status: 404 })
-  }
+  const supabaseAdmin = getSupabaseAdmin()
+  const { data: stylists, error } = await supabaseAdmin
+    .from('stylists')
+    .select('id, name, email, plan_type, chat_used, chat_limit, bonus_chat, voice_used, voice_limit, bonus_voice, created_at')
+    .order('created_at', { ascending: false })
 
-  // manualDate/manualTime/manualDurationMin carry whatever time is showing
-  // in the Settings page's editable fields for this request — either the
-  // customer's original requested time, or a time the owner changed it to.
-  const { requestId, action, manualDate, manualTime, manualDurationMin, overrideConflict } = await req.json()
-  if (!requestId || !['confirm', 'decline'].includes(action)) {
-    return Response.json({ error: 'Invalid parameters' }, { status: 400 })
-  }
+  if (error) return Response.json({ error: 'Failed to load stylists' }, { status: 500 })
 
-  const { data: reqRow } = await supabaseAdmin
-    .from('appointment_requests').select('*').eq('id', requestId).eq('stylist_id', stylist.id).maybeSingle()
-  if (!reqRow) {
-    return Response.json({ error: 'Appointment request not found' }, { status: 404 })
-  }
+  // chat_* feeds the admin page's "SMS" column (the old sms_* keys are kept so the page is unchanged)
+  const list = (stylists || []).map(s => ({ ...s, sms_used: s.chat_used, sms_limit: s.chat_limit, bonus_sms: s.bonus_chat }))
+  const totalStylists = list.length
+  const byPlan = list.reduce((acc, s) => {
+    const plan = s.plan_type || 'free'
+    acc[plan] = (acc[plan] || 0) + 1
+    return acc
+  }, {})
+  const estimatedMrr = list.reduce((sum, s) => sum + (PLAN_MRR[s.plan_type] || 0), 0)
+  const totalSmsUsed = list.reduce((sum, s) => sum + (s.sms_used || 0), 0)
+  const totalVoiceUsed = list.reduce((sum, s) => sum + (s.voice_used || 0), 0)
 
-  // Guards against a double click (or two open tabs) booking the same
-  // request twice and texting the customer twice.
-  if (reqRow.status && reqRow.status !== 'pending') {
-    return Response.json({ error: 'This request has already been handled.' }, { status: 409 })
-  }
+  const nearingLimit = list.filter(s => {
+    const smsLimit = (s.sms_limit || 0) + (s.bonus_sms || 0)
+    const voiceLimit = (s.voice_limit || 0) + (s.bonus_voice || 0)
+    const smsPct = smsLimit > 0 ? (s.sms_used || 0) / smsLimit : 0
+    const voicePct = voiceLimit > 0 ? (s.voice_used || 0) / voiceLimit : 0
+    return Math.max(smsPct, voicePct) >= 0.8
+  }).map(s => ({
+    id: s.id, name: s.name, email: s.email, plan_type: s.plan_type,
+    sms_used: s.sms_used, sms_limit: (s.sms_limit || 0) + (s.bonus_sms || 0),
+    voice_used: s.voice_used, voice_limit: (s.voice_limit || 0) + (s.bonus_voice || 0),
+  }))
 
-  const { data: biz } = await supabaseAdmin
-    .from('business_settings').select('timezone, business_name, address, contact_phone').eq('stylist_id', stylist.id).maybeSingle()
-  const timeZone = biz?.timezone || 'America/New_York'
-  const bizName = biz?.business_name || stylist.name || 'Your stylist'
-
-  if (action === 'decline') {
-    await supabaseAdmin.from('appointment_requests').update({ status: 'declined' }).eq('id', requestId)
-    let sms = { sent: false, reason: 'disabled' }
-    if (SEND_DECLINE_SMS) {
-      const callLine = biz?.contact_phone ? ` Please call ${biz.contact_phone} or send a new request.` : ' Please send a new request for another time.'
-      sms = await notifyCustomer({
-        supabaseAdmin, stylist, reqRow,
-        body: `${bizName}: Sorry, we can't fit in the time you requested.${callLine} Reply STOP to opt out.`,
-      })
-    }
-    return Response.json({ success: true, sms })
-  }
-
-  // The owner can always adjust the time before confirming — the Settings
-  // page now pre-fills manualDate/manualTime from the customer's requested
-  // time for every pending request, so whatever is sent here (edited or
-  // not) is what actually gets booked. Only fall back to the stored
-  // requested_start/end if the owner's card somehow didn't send one — and
-  // if there's nothing there either (a request that predates the calendar
-  // connection, with no time on file at all), ask for one explicitly.
-  let startISO, endISO
-  if (manualDate && manualTime) {
-    startISO = zonedTimeToUtcISO(manualDate, manualTime, timeZone)
-    endISO = new Date(new Date(startISO).getTime() + (manualDurationMin || 60) * 60000).toISOString()
-  } else {
-    startISO = reqRow.requested_start
-    endISO = reqRow.requested_end
-    if (!startISO || !endISO) {
-      return Response.json({
-        error: 'This request has no time on file — please enter a date and time to confirm it.',
-        needsManualTime: true,
-      }, { status: 400 })
-    }
-  }
-
-  // Check for a real conflict before committing to the calendar. Without
-  // this, two customers can be confirmed into the exact same slot — the
-  // manual-confirm path previously wrote straight to the calendar with no
-  // availability check at all.
-  if (!overrideConflict) {
-    try {
-      const busy = await getFreeBusy(stylist.id, startISO, endISO)
-      if (!isSlotFree(busy, startISO, endISO)) {
-        return Response.json({
-          error: 'This time overlaps with an existing appointment on your calendar.',
-          hasConflict: true,
-        }, { status: 409 })
-      }
-    } catch (err) {
-      // A failed availability check shouldn't silently block a confirmation —
-      // fall through and let createCalendarEvent below surface a real error
-      // (e.g. auth failure) if the connection itself is the problem.
-      console.error('Free/busy check failed, proceeding without it:', err)
-    }
-  }
-
-  try {
-    await createCalendarEvent(stylist.id, {
-      summary: `Appointment: ${reqRow.service_type || 'Service'}`,
-      description: `Customer phone: ${reqRow.phone_number}\nNotes: ${reqRow.notes || ''}`,
-      startISO,
-      endISO,
-      timeZone,
-    })
-    await supabaseAdmin.from('appointment_requests')
-      .update({ status: 'confirmed', requested_start: startISO, requested_end: endISO })
-      .eq('id', requestId)
-
-    // The calendar write already succeeded — a failed text must not turn
-    // this into an error, so the result is just reported back to the owner.
-    let customerName = null
-    if (reqRow.client_id) {
-      const { data: clientRow } = await supabaseAdmin.from('clients').select('name').eq('id', reqRow.client_id).maybeSingle()
-      customerName = clientRow?.name || null
-    }
-    const sms = await notifyCustomer({
-      supabaseAdmin, stylist, reqRow,
-      body: confirmationText({ name: customerName, startISO, timeZone }),
-    })
-    return Response.json({ success: true, sms })
-  } catch (err) {
-    console.error('Failed to write confirmed appointment to calendar:', err)
-    return Response.json({ error: 'Failed to write to calendar — please check your Google Calendar connection' }, { status: 500 })
-  }
+  return Response.json({
+    totalStylists, byPlan, estimatedMrr, totalSmsUsed, totalVoiceUsed, nearingLimit,
+    stylists: list.map(s => ({
+      id: s.id, name: s.name, email: s.email, plan_type: s.plan_type || 'free',
+      sms_used: s.sms_used || 0, sms_limit: (s.sms_limit || 0) + (s.bonus_sms || 0),
+      voice_used: s.voice_used || 0, voice_limit: (s.voice_limit || 0) + (s.bonus_voice || 0),
+      created_at: s.created_at,
+    })),
+  })
 }
