@@ -1,174 +1,151 @@
-import { createHash } from 'crypto'
+import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { consumeQuota, refundQuota, quotaReason } from '@/lib/quota'
-import { generateAssistantReply } from '@/lib/ai-reply'
-import { isWebChatEnabled } from '@/lib/web-chat'
-import { normalizeUsPhone } from '@/lib/phone'
-import { matchSimpleQuestion } from '@/lib/templates'
+import { createCalendarEvent, getFreeBusy, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
+import { sendSms } from '@/lib/send-sms'
+import { confirmationText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
-const CHANNEL = 'web'
 
-// Limits for this public, unauthenticated endpoint. Every message costs an AI
-// call that is billed against the salon's quota, so abuse protection matters.
-const MAX_MESSAGE_CHARS = 500
-const PER_SESSION_PER_HOUR = 40
-const PER_SESSION_PER_DAY = 80
-const PER_IP_PER_HOUR = 40
-const PER_IP_PER_DAY = 120
-const PER_SALON_PER_HOUR = 300
-// The Nth identical message in a row is treated as a bot / harassment, like the old SMS assistant did.
-const REPEAT_THRESHOLD = 3
+// Off: the approved registration only covers "appointment confirmed" texts.
+// Turn on only after a decline sample has been approved by the SMS provider.
+const SEND_DECLINE_SMS = false
 
-const normalizeText = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-function clientIp(req) {
-  const fwd = req.headers.get('x-forwarded-for')
-  return (fwd ? fwd.split(',')[0] : req.headers.get('x-real-ip') || 'unknown').trim()
+// Texts go out only AFTER the owner acts, so a customer is never told
+// "confirmed" for something that isn't. Skipped (not failed) when the
+// customer never agreed to be texted — e.g. a callback request.
+async function notifyCustomer({ supabaseAdmin, stylist, reqRow, body }) {
+  if (!reqRow.sms_consent) return { sent: false, reason: 'no_consent' }
+  return sendSms({ supabaseAdmin, stylist, to: reqRow.phone_number, body, clientId: reqRow.client_id })
 }
 
-export async function POST(req, { params }) {
-  const { stylistId } = await params
+export async function POST(req) {
   const supabaseAdmin = getSupabaseAdmin()
 
-  let body
-  try {
-    body = await req.json()
-  } catch {
-    return Response.json({ error: 'Invalid request' }, { status: 400 })
+  const authHeader = req.headers.get('authorization')
+  const token = authHeader?.replace('Bearer ', '')
+  if (!token) {
+    return Response.json({ error: 'Please log in first' }, { status: 401 })
   }
 
-  const sessionId = String(body.sessionId || '')
-  const message = String(body.message || '').trim()
-  const name = String(body.name || '').trim().slice(0, 100)
-  const phone = String(body.phone || '').trim()
-  const agreed = body.agreed === true
-
-  if (!UUID_RE.test(sessionId) || !message) {
-    return Response.json({ error: 'Invalid request' }, { status: 400 })
-  }
-  if (message.length > MAX_MESSAGE_CHARS) {
-    return Response.json({ error: `Please keep messages under ${MAX_MESSAGE_CHARS} characters.` }, { status: 400 })
-  }
-  const normalizedPhone = normalizeUsPhone(phone)
-  if (!normalizedPhone) {
-    return Response.json({ error: 'Please enter a valid US phone number.' }, { status: 400 })
-  }
-  // Same opt-in as the booking form: the customer is texted when the owner
-  // confirms, so consent has to be given before the conversation starts.
-  if (!agreed) {
-    return Response.json({ error: 'Please confirm you agree to receive text messages.' }, { status: 400 })
+  const supabaseAuth = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+  const { data: userData, error: authError } = await supabaseAuth.auth.getUser(token)
+  if (authError || !userData?.user) {
+    return Response.json({ error: 'Session expired' }, { status: 401 })
   }
 
-  const { data: stylist } = await supabaseAdmin.from('stylists').select('*').eq('id', stylistId).maybeSingle()
+  const { data: stylist } = await supabaseAdmin
+    .from('stylists').select('*').eq('auth_user_id', userData.user.id).maybeSingle()
   if (!stylist) {
-    return Response.json({ error: 'Not found' }, { status: 404 })
-  }
-  if (!isWebChatEnabled(stylist)) {
-    return Response.json({ error: 'chat_unavailable', message: 'This chat has reached its limit for now — please use the booking form or call us.' }, { status: 403 })
+    return Response.json({ error: 'Account not found' }, { status: 404 })
   }
 
-  // Rate limits: per browser session, per IP, and per salon.
-  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-  const ipHash = createHash('sha256').update(clientIp(req)).digest('hex').slice(0, 32)
-  const historyKey = `web-${sessionId}`
-
-  const count = (q) => q.then(r => r.count || 0)
-  const [sessionHour, sessionDay, ipHour, ipDay, salonHour] = await Promise.all([
-    count(supabaseAdmin.from('messages').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound').gte('created_at', hourAgo)),
-    count(supabaseAdmin.from('messages').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound').gte('created_at', dayAgo)),
-    count(supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
-      .eq('ip_hash', ipHash).gte('created_at', hourAgo)),
-    count(supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
-      .eq('ip_hash', ipHash).gte('created_at', dayAgo)),
-    count(supabaseAdmin.from('web_chat_hits').select('id', { count: 'exact', head: true })
-      .eq('stylist_id', stylistId).gte('created_at', hourAgo)),
-  ])
-  if (sessionHour >= PER_SESSION_PER_HOUR || sessionDay >= PER_SESSION_PER_DAY
-    || ipHour >= PER_IP_PER_HOUR || ipDay >= PER_IP_PER_DAY
-    || salonHour >= PER_SALON_PER_HOUR) {
-    return Response.json({
-      error: 'rate_limited',
-      message: "You've reached the chat limit for now — please use the Quick form tab or call the salon.",
-    }, { status: 429 })
+  // manualDate/manualTime/manualDurationMin carry whatever time is showing
+  // in the Settings page's editable fields for this request — either the
+  // customer's original requested time, or a time the owner changed it to.
+  const { requestId, action, manualDate, manualTime, manualDurationMin, overrideConflict } = await req.json()
+  if (!requestId || !['confirm', 'decline'].includes(action)) {
+    return Response.json({ error: 'Invalid parameters' }, { status: 400 })
   }
-  await supabaseAdmin.from('web_chat_hits').insert({ ip_hash: ipHash, stylist_id: stylistId })
 
-  const { data: biz } = await supabaseAdmin.from('business_settings').select('*').eq('stylist_id', stylistId).maybeSingle()
+  const { data: reqRow } = await supabaseAdmin
+    .from('appointment_requests').select('*').eq('id', requestId).eq('stylist_id', stylist.id).maybeSingle()
+  if (!reqRow) {
+    return Response.json({ error: 'Appointment request not found' }, { status: 404 })
+  }
 
-  let matchedClientId = null
-  const { data: existingClient } = await supabaseAdmin
-    .from('clients').select('id').eq('phone_number', normalizedPhone).eq('stylist_id', stylistId).maybeSingle()
-  if (existingClient) {
-    matchedClientId = existingClient.id
+  // Guards against a double click (or two open tabs) booking the same
+  // request twice and texting the customer twice.
+  if (reqRow.status && reqRow.status !== 'pending') {
+    return Response.json({ error: 'This request has already been handled.' }, { status: 409 })
+  }
+
+  const { data: biz } = await supabaseAdmin
+    .from('business_settings').select('timezone, business_name, address, contact_phone').eq('stylist_id', stylist.id).maybeSingle()
+  const timeZone = biz?.timezone || 'America/New_York'
+  const bizName = biz?.business_name || stylist.name || 'Your stylist'
+
+  if (action === 'decline') {
+    await supabaseAdmin.from('appointment_requests').update({ status: 'declined' }).eq('id', requestId)
+    let sms = { sent: false, reason: 'disabled' }
+    if (SEND_DECLINE_SMS) {
+      const callLine = biz?.contact_phone ? ` Please call ${biz.contact_phone} or send a new request.` : ' Please send a new request for another time.'
+      sms = await notifyCustomer({
+        supabaseAdmin, stylist, reqRow,
+        body: `${bizName}: Sorry, we can't fit in the time you requested.${callLine} Reply STOP to opt out.`,
+      })
+    }
+    return Response.json({ success: true, sms })
+  }
+
+  // The owner can always adjust the time before confirming — the Settings
+  // page now pre-fills manualDate/manualTime from the customer's requested
+  // time for every pending request, so whatever is sent here (edited or
+  // not) is what actually gets booked. Only fall back to the stored
+  // requested_start/end if the owner's card somehow didn't send one — and
+  // if there's nothing there either (a request that predates the calendar
+  // connection, with no time on file at all), ask for one explicitly.
+  let startISO, endISO
+  if (manualDate && manualTime) {
+    startISO = zonedTimeToUtcISO(manualDate, manualTime, timeZone)
+    endISO = new Date(new Date(startISO).getTime() + (manualDurationMin || 60) * 60000).toISOString()
   } else {
-    const { data: newClient } = await supabaseAdmin
-      .from('clients').insert({ stylist_id: stylistId, phone_number: normalizedPhone, name: name || null, channel: 'web' })
-      .select('id').single()
-    if (newClient) matchedClientId = newClient.id
+    startISO = reqRow.requested_start
+    endISO = reqRow.requested_end
+    if (!startISO || !endISO) {
+      return Response.json({
+        error: 'This request has no time on file — please enter a date and time to confirm it.',
+        needsManualTime: true,
+      }, { status: 400 })
+    }
   }
 
-  // The same message over and over in a row is a bot or harassment, not a
-  // conversation — answer without an AI call (and without using any allowance).
-  const { data: recentInbound } = await supabaseAdmin.from('messages').select('body')
-    .eq('stylist_id', stylistId).eq('phone_number', historyKey).eq('direction', 'inbound')
-    .order('created_at', { ascending: false }).limit(REPEAT_THRESHOLD)
-  if (recentInbound?.length === REPEAT_THRESHOLD
-    && recentInbound.every(m => normalizeText(m.body) === normalizeText(message))) {
-    const callLine = biz?.contact_phone ? ` call ${biz.contact_phone} or` : ''
-    return Response.json({
-      reply: `It looks like that message was sent a few times. For anything urgent, please${callLine} use the Quick form tab.`,
-      requested: false,
-    })
+  // Check for a real conflict before committing to the calendar. Without
+  // this, two customers can be confirmed into the exact same slot — the
+  // manual-confirm path previously wrote straight to the calendar with no
+  // availability check at all.
+  if (!overrideConflict) {
+    try {
+      const busy = await getFreeBusy(stylist.id, startISO, endISO)
+      if (!isSlotFree(busy, startISO, endISO)) {
+        return Response.json({
+          error: 'This time overlaps with an existing appointment on your calendar.',
+          hasConflict: true,
+        }, { status: 409 })
+      }
+    } catch (err) {
+      // A failed availability check shouldn't silently block a confirmation —
+      // fall through and let createCalendarEvent below surface a real error
+      // (e.g. auth failure) if the connection itself is the problem.
+      console.error('Free/busy check failed, proceeding without it:', err)
+    }
   }
 
-  await supabaseAdmin.from('messages').insert({
-    stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'inbound', body: message,
-  })
-
-  // Plain lookups (hours, address, phone) are answered straight from the salon's
-  // settings: no AI call, nothing deducted from the monthly allowance.
-  const templateReply = matchSimpleQuestion(message, biz)
-  if (templateReply) {
-    await supabaseAdmin.from('messages').insert({
-      stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: templateReply,
-    })
-    return Response.json({ reply: templateReply, requested: false })
-  }
-
-  // Anyone can type any phone number here, so the AI is deliberately given
-  // NO stored client details (formulas, history) and a history scoped to this
-  // browser session — a stranger can't use someone else's number to read
-  // their data back out of the assistant.
-  // Reserve one AI-chat unit BEFORE paying for the AI call. The database does
-  // the check and the deduction in one atomic step, so many visitors chatting
-  // at once can never push the salon past its limit.
-  const spent = await consumeQuota(supabaseAdmin, stylist, 'chat')
-  if (!spent.ok) {
-    return Response.json({ error: 'chat_unavailable', message: 'This chat has reached its limit for now — please use the booking form or call us.' }, { status: 403 })
-  }
-
-  let reply, booking
   try {
-    ;({ reply, booking } = await generateAssistantReply({
-      supabaseAdmin, stylist, biz, channel: CHANNEL, contactId: historyKey, body: message,
-      client: null, isNewClient: true, matchedClientId,
-      historyKey, customerPhone: normalizedPhone, customerName: name || null, smsConsent: true,
-    }))
+    await createCalendarEvent(stylist.id, {
+      summary: `Appointment: ${reqRow.service_type || 'Service'}`,
+      description: `Customer phone: ${reqRow.phone_number}\nNotes: ${reqRow.notes || ''}`,
+      startISO,
+      endISO,
+      timeZone,
+    })
+    await supabaseAdmin.from('appointment_requests')
+      .update({ status: 'confirmed', requested_start: startISO, requested_end: endISO })
+      .eq('id', requestId)
+
+    // The calendar write already succeeded — a failed text must not turn
+    // this into an error, so the result is just reported back to the owner.
+    let customerName = null
+    if (reqRow.client_id) {
+      const { data: clientRow } = await supabaseAdmin.from('clients').select('name').eq('id', reqRow.client_id).maybeSingle()
+      customerName = clientRow?.name || null
+    }
+    const sms = await notifyCustomer({
+      supabaseAdmin, stylist, reqRow,
+      body: confirmationText({ name: customerName, startISO, timeZone }),
+    })
+    return Response.json({ success: true, sms })
   } catch (err) {
-    console.error('Web chat AI call failed:', err)
-    await refundQuota(supabaseAdmin, stylist, 'chat')
-    return Response.json({ error: 'Something went wrong — please try again.' }, { status: 500 })
+    console.error('Failed to write confirmed appointment to calendar:', err)
+    return Response.json({ error: 'Failed to write to calendar — please check your Google Calendar connection' }, { status: 500 })
   }
-
-  await supabaseAdmin.from('messages').insert({
-    stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: reply,
-  })
-
-  return Response.json({ reply, requested: !!booking })
 }
