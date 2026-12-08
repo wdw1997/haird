@@ -2,6 +2,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase-client'
+import { unlockMessage } from '@/lib/unlock-message'
 
 // First-run setup for a new salon owner, one small step per screen:
 //   1 About your salon  ->  2 Try your AI  ->  3 Google Calendar  ->  4 You're live
@@ -91,7 +92,7 @@ function OnboardingContent() {
       const hasDetails = !!biz?.business_name
       setStep(wanted >= 1 && wanted <= 4 && (hasDetails || wanted === 1) ? wanted : hasDetails ? 2 : 1)
       const cal = searchParams.get('calendar')
-      if (cal === 'connected') setCalendarNote('✅ Google Calendar connected.')
+      if (cal === 'connected') setCalendarNote('✅ Google Calendar connected.' + (unlockMessage(searchParams.get('unlock')) ? ' ' + unlockMessage(searchParams.get('unlock')) : ''))
       else if (cal) setCalendarNote('Calendar connection did not finish — you can try again from here or later in Settings.')
       setLoading(false)
     })()
