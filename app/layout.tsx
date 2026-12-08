@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Fraunces } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,12 +12,10 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
-  subsets: ["latin"],
-  weight: ["500", "600"],
-  style: "normal", // one style only: Turbopack rejects a list here ("queries have exactly one entry")
-});
+// Fraunces (the headline font) is loaded with a plain Google Fonts stylesheet instead of
+// next/font/google: the Turbopack build rejects it with "queries have exactly one entry".
+// globals.css still reads --font-fraunces, which is defined on <html> below.
+const FRAUNCES_CSS = "https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600&display=swap";
 
 export const metadata: Metadata = {
   title: "Veloceia — AI Front Desk for Salons",
@@ -33,9 +31,13 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      style={{ "--font-fraunces": "'Fraunces', Georgia, 'Times New Roman', serif" } as React.CSSProperties}
     >
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="stylesheet" href={FRAUNCES_CSS} />
         {/* Add this line inside <head> */}
         <link rel="manifest" href="/manifest.json" />
       </head>
