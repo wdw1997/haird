@@ -28,7 +28,7 @@ export async function POST(req) {
 
   const supabaseAdmin = getSupabaseAdmin()
   const { data: stylist } = await supabaseAdmin
-    .from('stylists').select('id').eq('auth_user_id', userData.user.id).maybeSingle()
+    .from('stylists').select('id, plan_type, trial_ends_at').eq('auth_user_id', userData.user.id).maybeSingle()
   if (!stylist) {
     return Response.json({ error: 'Account not found' }, { status: 404 })
   }
@@ -51,6 +51,14 @@ export async function POST(req) {
   let metadata
 
   if (plan === 'addon') {
+    // A top-up pack only helps an account that can still use its allowance
+    // (paid, or still inside the free trial). Don't let anyone pay for one that
+    // would sit unused behind an expired trial.
+    const paid = stylist.plan_type === 'pro' || stylist.plan_type === 'team'
+    const trialActive = stylist.trial_ends_at && new Date(stylist.trial_ends_at).getTime() > Date.now()
+    if (!paid && !trialActive) {
+      return Response.json({ error: 'Your free trial has ended — please upgrade to a paid plan instead of buying a top-up pack.' }, { status: 403 })
+    }
     productId = process.env.NEXT_PUBLIC_CREEM_CHECKOUT_ADDON
     metadata = { stylist_id: stylistId, type: 'addon' }
   } else {
