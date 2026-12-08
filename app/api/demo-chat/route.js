@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { isQuotaExceeded, checkAndNotifyQuota } from '@/lib/quota'
+import { isQuotaExceeded, quotaReason, consumeQuota, refundQuota } from '@/lib/quota'
 import { generateAssistantReply } from '@/lib/ai-reply'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +8,7 @@ const CHANNEL = 'demo'
 
 // The first-run setup wizard lets a new owner try their AI. Those practice
 // messages get their own small allowance (counted by the messages already
-// logged) and never touch sms_used — otherwise a free account's few customer
+// logged) and never touch the AI-chat allowance — otherwise a free account's few customer
 // messages would be gone before the first customer arrived.
 const WIZARD_LIMIT = 6
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -81,10 +81,12 @@ export async function POST(req) {
         message: "You've used your practice messages. Your customers' messages are not affected — you can keep testing from Settings.",
       }, { status: 402 })
     }
-  } else if (isQuotaExceeded(stylist, 'sms')) {
+  } else if (isQuotaExceeded(stylist, 'chat')) {
     return Response.json({
       error: 'quota_exceeded',
-      message: "You've used all your free demo messages. Upgrade to a paid plan to keep testing and get your own dedicated number.",
+      message: quotaReason(stylist, 'chat') === 'trial_expired'
+        ? 'Your free trial has ended. Upgrade to a paid plan to keep testing.'
+        : "You've used all your AI chat messages. Buy a top-up pack or upgrade your plan to keep testing.",
     }, { status: 402 })
   }
 
@@ -94,14 +96,36 @@ export async function POST(req) {
   // number — so it never collides with a real customer's message history.
   const contactId = isWizard ? `demo-wizard-${sessionId}` : `demo-${sessionId}`
 
+  // Owner practice messages in the wizard are free; everything else is
+  // deducted atomically up front (and given back if the AI call fails).
+  let spent = null
+  if (!isWizard) {
+    spent = await consumeQuota(supabaseAdmin, stylist, 'chat')
+    if (!spent.ok) {
+      return Response.json({
+        error: 'quota_exceeded',
+        message: spent.reason === 'trial_expired'
+          ? 'Your free trial has ended. Upgrade to a paid plan to keep testing.'
+          : "You've used all your AI chat messages. Buy a top-up pack or upgrade your plan to keep testing.",
+      }, { status: 402 })
+    }
+  }
+
   await supabaseAdmin.from('messages').insert({
     stylist_id: stylistId, phone_number: contactId, channel: CHANNEL, direction: 'inbound', body: message.trim(),
   })
 
-  const { reply } = await generateAssistantReply({
-    supabaseAdmin, stylist, biz, channel: CHANNEL, contactId, body: message.trim(),
-    client: null, isNewClient: true, matchedClientId: null,
-  })
+  let reply
+  try {
+    ;({ reply } = await generateAssistantReply({
+      supabaseAdmin, stylist, biz, channel: CHANNEL, contactId, body: message.trim(),
+      client: null, isNewClient: true, matchedClientId: null,
+    }))
+  } catch (err) {
+    console.error('Demo chat AI call failed:', err)
+    if (spent) await refundQuota(supabaseAdmin, stylist, 'chat')
+    return Response.json({ error: 'Something went wrong — please try again.' }, { status: 500 })
+  }
 
   await supabaseAdmin.from('messages').insert({
     stylist_id: stylistId, phone_number: contactId, channel: CHANNEL, direction: 'outbound', body: reply,
@@ -111,10 +135,5 @@ export async function POST(req) {
     return Response.json({ reply, remaining: Math.max(0, WIZARD_LIMIT - wizardUsed - 1) })
   }
 
-  const newUsed = (stylist.sms_used || 0) + 1
-  await supabaseAdmin.from('stylists').update({ sms_used: newUsed }).eq('id', stylistId)
-  await checkAndNotifyQuota(supabaseAdmin, stylist, 'sms', newUsed)
-
-  const remaining = Math.max(0, (stylist.sms_limit || 0) + (stylist.bonus_sms || 0) - newUsed)
-  return Response.json({ reply, remaining })
+  return Response.json({ reply, remaining: Math.max(0, spent.total - spent.used) })
 }
