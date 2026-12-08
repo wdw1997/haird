@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useEffect, useState, Suspense } from 'react'
 import { supabase } from '@/lib/supabase-client'
 import { unlockMessage } from '@/lib/unlock-message'
+import { computeUsage } from '@/lib/usage'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 function HomeContent() {
@@ -11,6 +12,8 @@ function HomeContent() {
   const [calendarMsg, setCalendarMsg] = useState('')
   // true once we know this owner hasn't saved their salon details yet
   const [needsSetup, setNeedsSetup] = useState(false)
+  // What each plan / the top-up pack includes, from the database (null until loaded).
+  const [plans, setPlans] = useState<any>(null)
   const router = useRouter()
   const searchParams = useSearchParams()
 
@@ -45,6 +48,7 @@ function HomeContent() {
 
   useEffect(() => {
     refreshStylist()
+    fetch('/api/plans').then(r => (r.ok ? r.json() : null)).then(d => { if (d?.plans) setPlans(d.plans) }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -136,16 +140,20 @@ function HomeContent() {
   // marketing page immediately by default, and only switch to the dashboard
   // once we've confirmed there's a logged-in session.
   if (session) {
-    // 🔥 Effective limit = plan limit + top-up pack limit
-    const effectiveSmsLimit = (stylist?.sms_limit || 3) + (stylist?.bonus_sms || 0)
-    const effectiveVoiceLimit = (stylist?.voice_limit || 3) + (stylist?.bonus_voice || 0)
-    const smsUsed = stylist?.sms_used || 0
-    const voiceUsed = stylist?.voice_used || 0
-    const smsPercent = effectiveSmsLimit > 0 ? (smsUsed / effectiveSmsLimit) * 100 : 0
-    const voicePercent = effectiveVoiceLimit > 0 ? (voiceUsed / effectiveVoiceLimit) * 100 : 0
-    const maxPercent = Math.max(smsPercent, voicePercent)
-    const isExhausted = maxPercent >= 100
-    const isNearLimit = maxPercent >= 80 && maxPercent < 100
+    const usage = computeUsage(stylist)
+    const unlockParam = searchParams.get('unlock')
+    // Connected earlier (or got an error) but never unlocked: offer a reconnect — except when
+    // we already know this Google account can't unlock again.
+    const unlockBlocked = unlockParam === 'google_already_used' || unlockParam === 'trial_expired'
+    const showUnlockPrompt = usage.migrated && usage.trialActive && !usage.unlocked && !unlockBlocked
+    const nameList = (ms: any[]) => ms.map((m: any) => m.label.toLowerCase()).join(', ')
+    const planText = (key: string, fallback: string) => {
+      const p = plans?.[key]
+      return p ? `${p.chat} AI chats · ${p.voice} voice · ${p.confirm_sms} confirmation texts / month` : fallback
+    }
+    const addon = plans?.addon
+    const barColor = (level: string, kind: string) =>
+      level === 'full' ? 'bg-red-500' : level === 'warn' ? 'bg-yellow-500' : kind === 'chat' ? 'bg-blue-600' : 'bg-black'
 
     return (
       <div className="min-h-screen bg-gray-50 px-6 py-10">
@@ -167,15 +175,28 @@ function HomeContent() {
             </div>
           )}
 
-          {/* 🔥 100% limit exhausted: hard block notice */}
-          {isExhausted && (
+          {/* Trial over: everything is paused until they upgrade (a top-up pack would not help) */}
+          {usage.state === 'trial_expired' && (
+            <div className="mb-6 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-700">
+              <div className="font-bold mb-1">⛔ Your free trial has ended</div>
+              <p className="mb-3">Your AI assistant is paused and customers can't chat with it. Upgrade to a paid plan to turn it back on.</p>
+              <Link href="#upgrade" className="block text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition">
+                See plans
+              </Link>
+            </div>
+          )}
+
+          {/* An allowance ran out */}
+          {usage.state === 'exhausted' && (
             <div className="mb-6 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-700">
               <div className="font-bold mb-1">⛔ Limit reached</div>
-              <p className="mb-3">Your AI assistant has paused auto-replies. Buy a top-up pack or upgrade your plan to resume service.</p>
+              <p className="mb-3">You've used all your {nameList(usage.full)}, so {usage.full.length > 1 ? 'those features are' : 'that feature is'} paused. Buy a top-up pack or upgrade your plan to continue.</p>
               <div className="flex gap-2">
-                <button onClick={() => goToCheckout('addon')} className="flex-1 text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition border-0 cursor-pointer">
-                  $9.90 Buy Top-up Pack
-                </button>
+                {usage.canTopUp && (
+                  <button onClick={() => goToCheckout('addon')} className="flex-1 text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition border-0 cursor-pointer">
+                    $9.90 Buy Top-up Pack
+                  </button>
+                )}
                 <Link href="#upgrade" className="flex-1 text-center bg-white border border-red-300 text-red-600 text-xs font-bold py-2 rounded-lg hover:bg-red-50 transition">
                   Upgrade Plan
                 </Link>
@@ -183,43 +204,61 @@ function HomeContent() {
             </div>
           )}
 
-          {/* 🔥 80% limit warning: yellow banner */}
-          {isNearLimit && !isExhausted && (
+          {/* Getting close */}
+          {usage.state === 'near' && (
             <div className="mb-6 rounded-xl bg-yellow-50 border border-yellow-200 p-3 text-sm text-yellow-800 text-center">
-              You've used {Math.round(maxPercent)}% of your monthly limit. Please keep an eye on it.
+              You've used over 80% of your {nameList(usage.near)}. Keep an eye on it.
+            </div>
+          )}
+
+          {/* One-time bonus for connecting Google */}
+          {showUnlockPrompt && (
+            <div className="mb-6 rounded-xl bg-blue-50 border border-blue-200 p-4 text-sm text-blue-800">
+              <div className="font-bold mb-1">🎁 Unlock a bonus</div>
+              <p className="mb-3">
+                {isCalendarConnected ? 'Reconnect your Google account' : 'Connect Google Calendar'} to get{' '}
+                {plans?.unlocked ? `${plans.unlocked.chat} AI chats, ${plans.unlocked.voice} voice recordings and ${plans.unlocked.confirm_sms} confirmation texts` : 'a much bigger allowance'}.
+                One time per Google account.
+              </p>
+              <button onClick={handleConnectGoogle} className="w-full bg-blue-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-blue-700 transition border-0 cursor-pointer">
+                {isCalendarConnected ? 'Reconnect Google' : 'Connect Google Calendar'}
+              </button>
             </div>
           )}
 
           <div className="mb-6 rounded-2xl bg-white p-5 shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-1">
               <span className="text-sm font-medium text-gray-500">Current Plan</span>
-              <span className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase ${stylist?.plan_type === 'free' ? 'bg-gray-100 text-gray-600' : 'bg-black text-white'}`}>
-                {stylist?.plan_type || 'FREE'}
+              <span className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase ${usage.paid ? 'bg-black text-white' : 'bg-gray-100 text-gray-600'}`}>
+                {usage.paid ? stylist?.plan_type : usage.unlocked ? 'Free · Bonus' : 'Free trial'}
               </span>
             </div>
+            {usage.trialDaysLeft !== null && (
+              <p className={`mb-4 text-xs ${usage.trialDaysLeft <= 3 ? 'font-semibold text-amber-700' : 'text-gray-400'}`}>
+                {usage.trialDaysLeft} {usage.trialDaysLeft === 1 ? 'day' : 'days'} left in your free trial
+              </p>
+            )}
+            {usage.trialExpired && <p className="mb-4 text-xs font-semibold text-red-600">Free trial ended</p>}
+            {usage.trialDaysLeft === null && !usage.trialExpired && <div className="mb-3" />}
             <div className="space-y-3">
-              <div>
-                <div className="flex justify-between text-xs text-gray-500 mb-1">
-                  <span>🎙️ Voice Formula Recognition</span>
-                  <span>{voiceUsed} / {effectiveVoiceLimit} uses{stylist?.bonus_voice ? ` (incl. top-up +${stylist.bonus_voice})` : ''}</span>
+              {usage.meters.map((m: any) => (
+                <div key={m.kind}>
+                  <div className="flex justify-between text-xs text-gray-500 mb-1">
+                    <span>{m.icon} {m.label}</span>
+                    <span>{m.used} / {m.limit} {m.unit}{m.bonus ? ` (incl. top-up +${m.bonus})` : ''}</span>
+                  </div>
+                  <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+                    <div className={`h-full transition-all ${barColor(m.level, m.kind)}`} style={{ width: `${Math.min(100, m.percent)}%` }} />
+                  </div>
                 </div>
-                <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
-                  <div className={`h-full transition-all ${voicePercent >= 100 ? 'bg-red-500' : voicePercent >= 80 ? 'bg-yellow-500' : 'bg-black'}`} style={{ width: `${Math.min(100, voicePercent)}%` }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-xs text-gray-500 mb-1">
-                  <span>💬 SMS Auto-Reply</span>
-                  <span>{smsUsed} / {effectiveSmsLimit} messages{stylist?.bonus_sms ? ` (incl. top-up +${stylist.bonus_sms})` : ''}</span>
-                </div>
-                <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
-                  <div className={`h-full transition-all ${smsPercent >= 100 ? 'bg-red-500' : smsPercent >= 80 ? 'bg-yellow-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, smsPercent)}%` }} />
-                </div>
-              </div>
+              ))}
             </div>
-            <button onClick={() => goToCheckout('addon')} className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl border border-gray-200 py-2.5 text-xs font-bold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
-              ⛽ $9.90 Buy 100 SMS / Voice Top-up Pack
-            </button>
+            {usage.paid && <p className="mt-3 text-[11px] text-gray-400">Usage resets with each monthly renewal.</p>}
+            {usage.canTopUp && (
+              <button onClick={() => goToCheckout('addon')} className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl border border-gray-200 py-2.5 text-xs font-bold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
+                ⛽ $9.90 Buy Top-up Pack{addon ? ` (+${addon.chat} chats · +${addon.voice} voice · +${addon.confirm_sms} texts)` : ''}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-col gap-3">
@@ -249,19 +288,19 @@ function HomeContent() {
 
           <div id="upgrade" className="mt-8 rounded-2xl bg-white p-5 shadow-sm border border-gray-100">
             <h2 className="text-base font-bold text-gray-900 mb-1">Upgrade Plan</h2>
-            <p className="text-xs text-gray-400 mb-4">Unlock more voice and SMS reply capacity</p>
+            <p className="text-xs text-gray-400 mb-4">More AI chat, voice recognition and confirmation texts</p>
             <div className="flex flex-col gap-3">
               <button onClick={() => goToCheckout('pro', true)} className="w-full flex items-center justify-between rounded-xl bg-gray-900 p-3.5 text-white transition hover:bg-gray-800 border-0 cursor-pointer">
                 <div>
                   <div className="font-medium text-sm">Upgrade to Solo Pro</div>
-                  <div className="text-[11px] text-gray-400">300 voice uses + 200 SMS / month</div>
+                  <div className="text-[11px] text-gray-400">{planText('pro', 'More AI chat, voice and confirmation-text capacity')}</div>
                 </div>
                 <span className="text-xs font-bold bg-white/20 px-2 py-1 rounded-md">$30/mo</span>
               </button>
               <button onClick={() => goToCheckout('team', true)} className="w-full flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-gray-900 transition hover:bg-gray-100 cursor-pointer">
                 <div>
                   <div className="font-medium text-sm">Upgrade to Team Salon</div>
-                  <div className="text-[11px] text-gray-500">1000 voice uses + 600 SMS / month</div>
+                  <div className="text-[11px] text-gray-500">{planText('team', 'The most capacity, for busy salons')}</div>
                 </div>
                 <span className="text-xs font-bold bg-gray-200 px-2 py-1 rounded-md">$60/mo</span>
               </button>
