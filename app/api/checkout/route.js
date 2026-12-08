@@ -3,7 +3,8 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin'
 
 export const dynamic = 'force-dynamic'
 
-const VALID_PLANS = ['pro', 'team', 'addon']
+// Team Salon is not on sale yet — add 'team' here (and set TEAM_ON_SALE in app/page.tsx) to open it.
+const SELLABLE_PLANS = ['pro', 'addon']
 
 // This used to be an unauthenticated GET that trusted a `stylist` id
 // straight from the query string — anyone could build a checkout link for
@@ -41,8 +42,8 @@ export async function POST(req) {
   }
 
   const plan = body.plan // 'pro' | 'team' | 'addon'
-  if (!VALID_PLANS.includes(plan)) {
-    return Response.json({ error: 'Invalid plan' }, { status: 400 })
+  if (!SELLABLE_PLANS.includes(plan)) {
+    return Response.json({ error: plan === 'team' ? 'The Team plan is coming soon.' : 'Invalid plan' }, { status: 400 })
   }
 
   const stylistId = stylist.id
