@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { checkAndNotifyQuota } from '@/lib/quota'
+import { consumeQuota, refundQuota, quotaReason } from '@/lib/quota'
 import { generateAssistantReply } from '@/lib/ai-reply'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
@@ -145,19 +145,30 @@ export async function POST(req, { params }) {
   // NO stored client details (formulas, history) and a history scoped to this
   // browser session — a stranger can't use someone else's number to read
   // their data back out of the assistant.
-  const { reply, booking } = await generateAssistantReply({
-    supabaseAdmin, stylist, biz, channel: CHANNEL, contactId: historyKey, body: message,
-    client: null, isNewClient: true, matchedClientId,
-    historyKey, customerPhone: normalizedPhone, customerName: name || null, smsConsent: true,
-  })
+  // Reserve one AI-chat unit BEFORE paying for the AI call. The database does
+  // the check and the deduction in one atomic step, so many visitors chatting
+  // at once can never push the salon past its limit.
+  const spent = await consumeQuota(supabaseAdmin, stylist, 'chat')
+  if (!spent.ok) {
+    return Response.json({ error: 'chat_unavailable', message: 'This chat has reached its limit for now — please use the booking form or call us.' }, { status: 403 })
+  }
+
+  let reply, booking
+  try {
+    ;({ reply, booking } = await generateAssistantReply({
+      supabaseAdmin, stylist, biz, channel: CHANNEL, contactId: historyKey, body: message,
+      client: null, isNewClient: true, matchedClientId,
+      historyKey, customerPhone: normalizedPhone, customerName: name || null, smsConsent: true,
+    }))
+  } catch (err) {
+    console.error('Web chat AI call failed:', err)
+    await refundQuota(supabaseAdmin, stylist, 'chat')
+    return Response.json({ error: 'Something went wrong — please try again.' }, { status: 500 })
+  }
 
   await supabaseAdmin.from('messages').insert({
     stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: reply,
   })
-
-  const newUsed = (stylist.sms_used || 0) + 1
-  await supabaseAdmin.from('stylists').update({ sms_used: newUsed }).eq('id', stylistId)
-  await checkAndNotifyQuota(supabaseAdmin, stylist, 'sms', newUsed)
 
   return Response.json({ reply, requested: !!booking })
 }
