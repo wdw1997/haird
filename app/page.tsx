@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { useEffect, useState, Suspense } from 'react'
 import { supabase } from '@/lib/supabase-client'
+import { unlockMessage } from '@/lib/unlock-message'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 function HomeContent() {
@@ -60,11 +61,13 @@ function HomeContent() {
     try { resumeWizard = !!calendarStatus && !!localStorage.getItem('onboarding_resume') } catch {}
     if (resumeWizard) {
       try { localStorage.removeItem('onboarding_resume') } catch {}
-      router.replace(`/onboarding?step=4&calendar=${encodeURIComponent(calendarStatus as string)}`)
+      const unlockParam = searchParams.get('unlock')
+      router.replace(`/onboarding?step=4&calendar=${encodeURIComponent(calendarStatus as string)}${unlockParam ? `&unlock=${encodeURIComponent(unlockParam)}` : ''}`)
       return
     }
     if (calendarStatus && messages[calendarStatus]) {
-      setCalendarMsg(messages[calendarStatus])
+      const bonus = calendarStatus === 'connected' ? unlockMessage(searchParams.get('unlock')) : ''
+      setCalendarMsg(messages[calendarStatus] + (bonus ? ' — ' + bonus : ''))
       refreshStylist()
     }
   }, [searchParams])
