@@ -284,6 +284,7 @@ function SettingsContent() {
         opted_out: `no text was sent because ${phone} opted out of texts — please let them know yourself.`,
         invalid_number: `no text was sent because ${phone} isn't a valid mobile number — please contact them yourself.`,
         send_failed: `the text to ${phone} couldn't be delivered — please let them know yourself.`,
+        quota_exceeded: `no text was sent because your confirmation-text allowance is used up (or your trial has ended) — please let ${phone} know yourself, or top up / upgrade.`,
       }[data.sms.reason] || 'no text was sent to the customer.'
       alert(`${action === 'confirm' ? 'Appointment confirmed' : 'Request declined'}, but ${why}`)
     }
