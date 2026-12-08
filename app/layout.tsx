@@ -16,7 +16,7 @@ const fraunces = Fraunces({
   variable: "--font-fraunces",
   subsets: ["latin"],
   weight: ["500", "600"],
-  style: ["normal", "italic"],
+  style: "normal", // one style only: Turbopack rejects a list here ("queries have exactly one entry")
 });
 
 export const metadata: Metadata = {
