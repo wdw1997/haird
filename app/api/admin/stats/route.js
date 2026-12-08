@@ -24,12 +24,13 @@ export async function GET(req) {
   const supabaseAdmin = getSupabaseAdmin()
   const { data: stylists, error } = await supabaseAdmin
     .from('stylists')
-    .select('id, name, email, plan_type, sms_used, sms_limit, bonus_sms, voice_used, voice_limit, bonus_voice, created_at')
+    .select('id, name, email, plan_type, chat_used, chat_limit, bonus_chat, voice_used, voice_limit, bonus_voice, created_at')
     .order('created_at', { ascending: false })
 
   if (error) return Response.json({ error: 'Failed to load stylists' }, { status: 500 })
 
-  const list = stylists || []
+  // chat_* feeds the admin page's "SMS" column (the old sms_* keys are kept so the page is unchanged)
+  const list = (stylists || []).map(s => ({ ...s, sms_used: s.chat_used, sms_limit: s.chat_limit, bonus_sms: s.bonus_chat }))
   const totalStylists = list.length
   const byPlan = list.reduce((acc, s) => {
     const plan = s.plan_type || 'free'
