@@ -6,8 +6,9 @@ import { unlockMessage } from '@/lib/unlock-message'
 
 // First-run setup for a new salon owner, one small step per screen:
 //   1 About your salon  ->  2 Try your AI  ->  3 Google Calendar  ->  4 You're live
-// It only writes the same business_settings fields the Settings page edits, so
-// anything chosen here can be changed there later.
+// Step 1 is saved through /api/onboarding/profile, which validates everything on the
+// server. It only writes the same business_settings fields the Settings page edits,
+// so anything chosen here can be changed there later.
 
 const TIMEZONES = [
   { value: 'America/New_York', label: 'Eastern (New York)' },
@@ -36,6 +37,14 @@ const card = 'rounded-xl border border-line bg-white p-5'
 const SKIPPED_KEY = 'onboarding_skipped'
 const RESUME_KEY = 'onboarding_resume'
 
+const BONUS_TEXT = '400 AI chat messages, 50 voice recordings and 30 confirmation texts'
+
+function daysLeft(trialEndsAt) {
+  if (!trialEndsAt) return null
+  const ms = new Date(trialEndsAt).getTime() - Date.now()
+  return Number.isFinite(ms) ? Math.max(0, Math.ceil(ms / 86400000)) : null
+}
+
 function guessTimezone() {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -53,6 +62,8 @@ function OnboardingContent() {
   const [stylistId, setStylistId] = useState(null)
   const [calendarConnected, setCalendarConnected] = useState(false)
   const [existingBiz, setExistingBiz] = useState(null)
+  const [trialDays, setTrialDays] = useState(null)
+  const [unlocked, setUnlocked] = useState(false)
 
   const [form, setForm] = useState({
     business_name: '', contact_phone: '', address: '',
@@ -73,6 +84,12 @@ function OnboardingContent() {
       if (!stylist) { router.replace('/'); return }
       setStylistId(stylist.id)
       setCalendarConnected(!!stylist.google_cal_refresh_token_encrypted)
+      // Trial info in its own query: if it can't be read, the wizard simply hides the trial notes.
+      const { data: trial } = await supabase.from('stylists').select('trial_ends_at, unlocked_at, plan_type').eq('id', stylist.id).maybeSingle()
+      if (trial) {
+        setTrialDays(trial.plan_type === 'pro' || trial.plan_type === 'team' ? null : daysLeft(trial.trial_ends_at))
+        setUnlocked(!!trial.unlocked_at)
+      }
 
       const { data: biz } = await supabase.from('business_settings').select('*').eq('stylist_id', stylist.id).maybeSingle()
       setExistingBiz(biz || null)
@@ -123,39 +140,33 @@ function OnboardingContent() {
 
   const saveDetails = async () => {
     setError('')
-    if (!form.business_name.trim()) { setError('Please enter your salon name.'); return }
-    const phoneDigits = form.contact_phone.replace(/[^\d]/g, '')
-    if (phoneDigits.length < 10) { setError('Please enter a phone number customers can call.'); return }
-
-    const filled = services.filter(s => s.name.trim() || s.price !== '')
-    if (!filled.length) { setError('Add at least one service so your AI knows what you offer.'); return }
-    for (const s of filled) {
-      if (!s.name.trim()) { setError('Every service needs a name.'); return }
-      if (s.price === '' || isNaN(Number(s.price)) || Number(s.price) < 0) { setError(`Add a price for "${s.name}".`); return }
-      if (!s.duration_min || isNaN(Number(s.duration_min)) || Number(s.duration_min) < 5) { setError(`Add how many minutes "${s.name}" takes.`); return }
-    }
-
     setSaving(true)
-    const payload = {
-      stylist_id: stylistId,
-      business_name: form.business_name.trim(),
-      contact_phone: form.contact_phone.trim(),
-      address: form.address.trim(),
-      timezone: form.timezone,
-      business_hours: { text: form.business_hours_text.trim() },
-      services: filled.map(s => ({ name: s.name.trim(), price: Number(s.price), duration_min: Number(s.duration_min) })),
-      updated_at: new Date().toISOString(),
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { setSaving(false); router.replace('/login'); return }
+      // The server validates everything and decides what is saved; we just send what was typed.
+      const res = await fetch('/api/onboarding/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ ...form, services }),
+      })
+      const data = await res.json().catch(() => ({}))
+      setSaving(false)
+      if (!res.ok) { setError(data.error || 'Could not save — please try again.'); return }
+      setForm(f => ({ ...f, ...(data.profile ? {
+        business_name: data.profile.business_name, contact_phone: data.profile.contact_phone,
+        address: data.profile.address, timezone: data.profile.timezone,
+        business_hours_text: data.profile.business_hours?.text ?? f.business_hours_text,
+      } : {}) }))
+      if (data.profile?.services) {
+        setServices(data.profile.services.map(sv => ({ name: sv.name, price: String(sv.price), duration_min: String(sv.duration_min) })))
+      }
+      setExistingBiz(prev => prev || {})
+      goTo(2)
+    } catch {
+      setSaving(false)
+      setError('Could not save — please check your connection and try again.')
     }
-    // First save only: give the options this wizard doesn't ask about the same
-    // defaults Settings starts with. If a row already exists we never touch them.
-    if (!existingBiz) {
-      Object.assign(payload, { booking_mode: 'ai_collect_manual_confirm', min_advance_hours: 24, tone: 'friendly', use_emoji: false })
-    }
-    const { error: saveError } = await supabase.from('business_settings').upsert(payload)
-    setSaving(false)
-    if (saveError) { setError('Could not save: ' + saveError.message); return }
-    setExistingBiz({ ...(existingBiz || {}), ...payload })
-    goTo(2)
   }
 
   // --- step 3: Google ---
@@ -204,18 +215,18 @@ function OnboardingContent() {
             <DetailsStep
               form={form} setForm={setForm} services={services}
               updateService={updateService} addService={addService} removeService={removeService}
-              error={error} saving={saving} onNext={saveDetails}
+              error={error} saving={saving} onNext={saveDetails} trialDays={trialDays}
             />
           )}
-          {step === 2 && <TryStep onNext={() => goTo(3)} onEdit={() => goTo(1)} />}
+          {step === 2 && <TryStep services={services} onNext={() => goTo(3)} onEdit={() => goTo(1)} />}
           {step === 3 && (
             <CalendarStep
-              connected={calendarConnected} note={calendarNote} error={error}
+              connected={calendarConnected} note={calendarNote} error={error} unlocked={unlocked}
               onConnect={connectGoogle} onNext={() => goTo(4)}
             />
           )}
           {step === 4 && (
-            <LiveStep bookingUrl={bookingUrl} calendarConnected={calendarConnected} onDone={finish} />
+            <LiveStep bookingUrl={bookingUrl} calendarConnected={calendarConnected} onDone={finish} trialDays={trialDays} unlocked={unlocked} />
           )}
         </div>
       </div>
@@ -223,11 +234,16 @@ function OnboardingContent() {
   )
 }
 
-function DetailsStep({ form, setForm, services, updateService, addService, removeService, error, saving, onNext }) {
+function DetailsStep({ form, setForm, services, updateService, addService, removeService, error, saving, onNext, trialDays }) {
   return (
     <div>
       <h1 className="font-display text-[26px] font-semibold text-ink leading-tight">Tell us about your salon</h1>
-      <p className={`${helper} mt-2`}>This is what your AI assistant knows. About two minutes — you can change everything later in Settings.</p>
+      <p className={`${helper} mt-2`}>Your AI assistant answers customers using only what you enter here — your services, prices and hours. About two minutes, and you can change everything later in Settings.</p>
+      {trialDays !== null && (
+        <p className="mt-3 inline-block rounded-full bg-oxblood/10 px-3 py-1 text-[12.5px] font-medium text-oxblood">
+          Free trial: {trialDays} {trialDays === 1 ? 'day' : 'days'} left
+        </p>
+      )}
 
       <div className={`${card} mt-6 space-y-4`}>
         <div>
@@ -279,6 +295,8 @@ function DetailsStep({ form, setForm, services, updateService, addService, remov
         <p className={`${helper} mt-2`}>Price in dollars, and how many minutes it takes.</p>
       </div>
 
+      <PreviewCard form={form} services={services} />
+
       {error && <p className="mt-4 text-[13.5px] text-red-700">{error}</p>}
       <div className="mt-6">
         <button onClick={onNext} disabled={saving} className={primaryBtn}>{saving ? 'Saving…' : 'Save and continue'}</button>
@@ -287,9 +305,62 @@ function DetailsStep({ form, setForm, services, updateService, addService, remov
   )
 }
 
+// A static picture of what customers will see, filled in from the form as the owner
+// types. Nothing is sent anywhere and no AI is called, so it never uses any allowance.
+function PreviewCard({ form, services }) {
+  const name = form.business_name.trim() || 'Your salon name'
+  const phone = form.contact_phone.trim()
+  const hoursLine = (form.business_hours_text || '').split('\n')[0].trim()
+  const shown = services.filter(s => s.name.trim()).slice(0, 5)
+  return (
+    <div className="mt-4">
+      <p className="mb-2 text-[12.5px] font-medium uppercase tracking-wide text-mute">Preview · what customers see</p>
+      <div className="rounded-xl border border-line bg-white p-5 shadow-sm">
+        <p className="font-display text-[19px] font-semibold text-ink leading-tight">{name}</p>
+        {form.address.trim() && <p className={`${helper} mt-1`}>{form.address.trim()}</p>}
+        {hoursLine && <p className={`${helper} mt-0.5`}>{hoursLine}</p>}
+        <div className="mt-3 flex gap-2">
+          <span className="rounded-lg bg-oxblood px-3.5 py-2 text-[13px] font-semibold text-porcelain">Request a time</span>
+          <span className={`rounded-lg border border-line px-3.5 py-2 text-[13px] font-semibold ${phone ? 'text-ink' : 'text-mute/60'}`}>
+            📞 {phone ? 'Call us' : 'Call us (add a phone number)'}
+          </span>
+        </div>
+        {shown.length > 0 && (
+          <ul className="mt-4 divide-y divide-line text-[13.5px]">
+            {shown.map((s, i) => (
+              <li key={i} className="flex justify-between py-1.5">
+                <span className="text-ink">{s.name.trim()}</span>
+                <span className="text-mute">{s.price !== '' ? `$${s.price}` : ''}{s.price !== '' && s.duration_min ? ' · ' : ''}{s.duration_min ? `${s.duration_min} min` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4 rounded-2xl border border-line bg-porcelain px-3.5 py-2 text-[13.5px] text-ink/85">
+          Hi! Welcome to {name}. How can I help you today?
+        </div>
+      </div>
+      <p className={`${helper} mt-1.5`}>A sample only — your real booking page also lets customers chat and pick a time.</p>
+    </div>
+  )
+}
+
 // Owner test chat. Uses the demo endpoint in "wizard" mode: a small separate
 // allowance that does NOT use up the salon's customer messages.
-function TryStep({ onNext, onEdit }) {
+function buildPrompts(services) {
+  const names = services.map(s => s.name.trim()).filter(Boolean)
+  const lower = (n) => n.charAt(0).toLowerCase() + n.slice(1)
+  const a = names[0]
+  const b = names[1] || names[0]
+  if (!a) return TRY_PROMPTS
+  return [
+    `How much is a ${lower(a)}?`,
+    `Do you have any openings this week for a ${lower(b)}?`,
+    names.length > 2 ? `How long does a ${lower(names[2])} take?` : 'What are your opening hours?',
+  ]
+}
+
+function TryStep({ services, onNext, onEdit }) {
+  const prompts = buildPrompts(services || [])
   const [sessionId] = useState(() => crypto.randomUUID())
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
@@ -335,7 +406,7 @@ function TryStep({ onNext, onEdit }) {
   return (
     <div>
       <h1 className="font-display text-[26px] font-semibold text-ink leading-tight">Try your AI assistant</h1>
-      <p className={`${helper} mt-2`}>Pretend you’re a customer. This is the same assistant your customers will chat with.
+      <p className={`${helper} mt-2`}>Pretend you’re a customer and ask about your own services. This is the same assistant your customers will chat with. If an answer is wrong, go back and fix your details — the AI only knows what you entered.
         {remaining !== null && <span> {remaining} practice {remaining === 1 ? 'message' : 'messages'} left — these don’t use your customer messages.</span>}
       </p>
 
@@ -344,7 +415,7 @@ function TryStep({ onNext, onEdit }) {
           <div className="mt-6 text-center">
             <p className="text-[13px] text-mute mb-3">Tap a question to start:</p>
             <div className="flex flex-col items-center gap-2">
-              {TRY_PROMPTS.map(p => (
+              {prompts.map(p => (
                 <button key={p} onClick={() => send(p)} className="rounded-full border border-line bg-porcelain px-3.5 py-1.5 text-[13px] text-ink hover:border-oxblood">{p}</button>
               ))}
             </div>
@@ -379,16 +450,25 @@ function TryStep({ onNext, onEdit }) {
   )
 }
 
-function CalendarStep({ connected, note, error, onConnect, onNext }) {
+function CalendarStep({ connected, note, error, onConnect, onNext, unlocked }) {
   return (
     <div>
       <h1 className="font-display text-[26px] font-semibold text-ink leading-tight">Connect your Google Calendar</h1>
       <p className={`${helper} mt-2`}>When you confirm a booking request, it goes straight into your calendar — and we check you’re free first, so you don’t get double-booked.</p>
 
-      <div className={`${card} mt-6`}>
+      {!unlocked && !connected && (
+        <div className="mt-5 rounded-xl border border-oxblood/30 bg-oxblood/5 p-4">
+          <p className="text-[14px] font-semibold text-ink">🎁 Connect Google and get a bonus</p>
+          <p className={`${helper} mt-1`}>One-time: {BONUS_TEXT}. Each Google account can claim it once.</p>
+        </div>
+      )}
+      <div className={`${card} mt-4`}>
         {note && <p className="mb-3 text-[13.5px] text-ink">{note}</p>}
         {connected ? (
-          <p className="text-[14px] text-ink">✅ Your calendar is connected.</p>
+          <>
+            <p className="text-[14px] text-ink">✅ Your calendar is connected.</p>
+            {unlocked && <p className={`${helper} mt-1.5`}>Bonus unlocked: {BONUS_TEXT}.</p>}
+          </>
         ) : (
           <>
             <button onClick={onConnect} className={primaryBtn}>Connect Google Calendar</button>
@@ -412,7 +492,7 @@ function CalendarStep({ connected, note, error, onConnect, onNext }) {
   )
 }
 
-function LiveStep({ bookingUrl, calendarConnected, onDone }) {
+function LiveStep({ bookingUrl, calendarConnected, onDone, trialDays, unlocked }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -442,6 +522,16 @@ function LiveStep({ bookingUrl, calendarConnected, onDone }) {
           <li>Put the link where customers already look: your Instagram bio, Google Business Profile, and a text to regulars.</li>
         </ol>
       </div>
+
+      {trialDays !== null && (
+        <div className={`${card} mt-4`}>
+          <p className="text-[14px] font-semibold text-ink">Your free trial: {trialDays} {trialDays === 1 ? 'day' : 'days'} left</p>
+          <p className={`${helper} mt-1.5`}>
+            Included: {unlocked ? BONUS_TEXT : '50 AI chat messages, 5 voice recordings and 2 confirmation texts'}.
+            {unlocked ? '' : ' Connect Google Calendar to unlock more.'} You can see your usage on the dashboard.
+          </p>
+        </div>
+      )}
 
       <div className={`${card} mt-4`}>
         <p className="text-[14px] font-semibold text-ink">What happens next</p>
