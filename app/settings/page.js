@@ -74,7 +74,7 @@ const ghostBtn = 'inline-flex items-center justify-center gap-2 rounded-lg borde
 const card = 'rounded-xl border border-line bg-white p-5'
 
 const SERVICE_CHIPS = ['Haircut', 'Color', 'Highlights', 'Blowout', 'Cut & Style']
-const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120]
+const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120, 150, 180]
 
 function parseBusinessHours(raw) {
   if (!raw) return ''
@@ -624,16 +624,49 @@ function SettingsContent() {
                           onChange={e => updateService(i, { price: e.target.value })}
                         />
                       </div>
-                      <select
-                        className={input}
-                        aria-label="Duration in minutes"
-                        value={s.duration_min}
-                        onChange={e => updateService(i, { duration_min: Number(e.target.value) })}
-                      >
-                        {DURATION_OPTIONS.map(mins => (
-                          <option key={mins} value={mins}>{mins} min</option>
-                        ))}
-                      </select>
+                      {DURATION_OPTIONS.includes(Number(s.duration_min)) && !s._customDur ? (
+                        <select
+                          className={input}
+                          aria-label="Duration in minutes"
+                          value={Number(s.duration_min)}
+                          onChange={e => {
+                            if (e.target.value === 'custom') {
+                              updateService(i, { _customDur: true, duration_min: s.duration_min || 180 })
+                            } else {
+                              updateService(i, { _customDur: false, duration_min: Number(e.target.value) })
+                            }
+                          }}
+                        >
+                          {DURATION_OPTIONS.map(mins => (
+                            <option key={mins} value={mins}>{mins} min</option>
+                          ))}
+                          <option value="custom">Custom min...</option>
+                        </select>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <input
+                            className={`${input} px-2.5 text-center`}
+                            type="number"
+                            min="5"
+                            max="600"
+                            step="5"
+                            aria-label="Custom duration in minutes"
+                            value={s.duration_min}
+                            onChange={e => updateService(i, { _customDur: true, duration_min: e.target.value })}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const fallback = DURATION_OPTIONS.includes(Number(s.duration_min)) ? Number(s.duration_min) : 60
+                              updateService(i, { _customDur: false, duration_min: fallback })
+                            }}
+                            className="shrink-0 rounded-md border border-line bg-white px-1.5 py-2 text-[11px] text-mute hover:text-ink"
+                            title="Back to preset durations"
+                          >
+                            List
+                          </button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => removeService(i)}
