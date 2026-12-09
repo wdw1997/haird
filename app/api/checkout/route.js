@@ -3,8 +3,8 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin'
 
 export const dynamic = 'force-dynamic'
 
-// Team Salon is not on sale yet — add 'team' here (and set TEAM_ON_SALE in app/page.tsx) to open it.
-const SELLABLE_PLANS = ['pro', 'addon']
+// Plans that can be bought. Remove 'team' here (and set TEAM_ON_SALE = false in app/page.tsx) to close it again.
+const SELLABLE_PLANS = ['pro', 'team', 'addon']
 
 // This used to be an unauthenticated GET that trusted a `stylist` id
 // straight from the query string — anyone could build a checkout link for
@@ -44,6 +44,12 @@ export async function POST(req) {
   const plan = body.plan // 'pro' | 'team' | 'addon'
   if (!SELLABLE_PLANS.includes(plan)) {
     return Response.json({ error: plan === 'team' ? 'The Team plan is coming soon.' : 'Invalid plan' }, { status: 400 })
+  }
+
+  // An account that is already on a paid plan must not start a second subscription:
+  // the old one would keep renewing and overwrite the new plan's limits.
+  if (plan !== 'addon' && (stylist.plan_type === 'pro' || stylist.plan_type === 'team')) {
+    return Response.json({ error: 'You already have a paid plan. To switch plans, please contact support.' }, { status: 409 })
   }
 
   const stylistId = stylist.id
