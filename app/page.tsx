@@ -568,9 +568,9 @@ function HomeContent() {
               <h3 className="text-xl font-medium mb-2">Team Salon</h3>
               <div className="text-4xl font-bold mb-6">$60<span className="text-lg text-zinc-400 font-normal">/mo</span></div>
               <ul className="text-zinc-500 space-y-3 mb-8 flex-1 text-sm">
-                <li>• 3,000 AI Chat Replies/mo</li>
+                <li>• 5,000 AI Chat Replies/mo</li>
                 <li>• 1,000 Voice Formulas/mo</li>
-                <li>• 1,000 Booking Confirmation Texts/mo</li>
+                <li>• 700 Booking Confirmation Texts/mo</li>
                 <li>• Perfect for small salons</li>
               </ul>
               {TEAM_ON_SALE ? (
