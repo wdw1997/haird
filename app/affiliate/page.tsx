@@ -47,7 +47,7 @@ const FAQS = [
   },
   {
     q: 'What does it cost the salon I refer?',
-    a: 'They can start free, no card required. The paid plan is Solo Pro at $30/mo (a $60/mo Team plan is coming soon) — paid plans qualify for your commission.',
+    a: 'They can start free, no card required. Paid plans are Solo Pro at $30/mo and Team Salon at $60/mo — both qualify for your commission.',
   },
   {
     q: 'When do I earn the 50%?',
