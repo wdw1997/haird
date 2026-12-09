@@ -236,7 +236,7 @@ function HomeContent() {
             </div>
           )}
 
-          <div className="mb-6 rounded-2xl bg-white p-5 shadow-sm border border-gray-100">
+          <div className={`mb-6 rounded-2xl bg-white p-5 shadow-sm border border-gray-100 ${usage.loading ? 'invisible min-h-[220px]' : ''}`}>
             <div className="flex items-center justify-between mb-1">
               <span className="text-sm font-medium text-gray-500">Current Plan</span>
               <span className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase ${usage.paid ? 'bg-black text-white' : 'bg-gray-100 text-gray-600'}`}>
