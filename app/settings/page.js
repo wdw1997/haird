@@ -73,6 +73,45 @@ const primaryBtn = 'inline-flex items-center justify-center gap-2 rounded-lg bg-
 const ghostBtn = 'inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-[13.5px] font-semibold text-ink transition hover:bg-porcelain'
 const card = 'rounded-xl border border-line bg-white p-5'
 
+const SERVICE_CHIPS = ['Haircut', 'Color', 'Highlights', 'Blowout', 'Cut & Style']
+const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120]
+
+function parseBusinessHours(raw) {
+  if (!raw) return ''
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return ''
+    try {
+      const parsed = JSON.parse(trimmed)
+      return parseBusinessHours(parsed)
+    } catch {
+      return raw
+    }
+  }
+  if (typeof raw === 'object' && raw.text != null) {
+    return parseBusinessHours(raw.text)
+  }
+  return ''
+}
+
+function normalizeServicesForForm(rawServices) {
+  if (!Array.isArray(rawServices) || rawServices.length === 0) {
+    return [{ name: '', price: '', duration_min: 60 }]
+  }
+  return rawServices.map((s) => {
+    const rawName = typeof s?.name === 'string' ? s.name.trim() : ''
+    const cleanName = rawName.toLowerCase() === 'null' ? '' : rawName
+    const rawPrice = s?.price
+    const cleanPrice =
+      rawPrice === null || rawPrice === undefined || String(rawPrice).trim() === '' || String(rawPrice).toLowerCase() === 'null'
+        ? ''
+        : String(rawPrice)
+    const durNum = Number(s?.duration_min)
+    const cleanDur = Number.isFinite(durNum) && durNum > 0 ? durNum : 60
+    return { name: cleanName, price: cleanPrice, duration_min: cleanDur }
+  })
+}
+
 function SettingsContent() {
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState('details')
@@ -85,6 +124,7 @@ function SettingsContent() {
     tone: 'friendly', use_emoji: false,
     timezone: 'America/New_York',
   })
+  const [services, setServices] = useState([{ name: '', price: '', duration_min: 60 }])
   const [status, setStatus] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [planType, setPlanType] = useState('free')
@@ -121,8 +161,8 @@ function SettingsContent() {
           business_name: biz.business_name || '',
           address: biz.address || '',
           contact_phone: biz.contact_phone || '',
-          business_hours_text: biz.business_hours ? JSON.stringify(biz.business_hours) : '',
-          services_text: biz.services ? biz.services.map(s => `${s.name},${s.price},${s.duration_min}`).join('\n') : '',
+          business_hours_text: parseBusinessHours(biz.business_hours),
+          services_text: '',
           booking_mode: biz.booking_mode || 'ai_collect_manual_confirm',
           min_advance_hours: biz.min_advance_hours || 24,
           cancellation_policy: biz.cancellation_policy || '',
@@ -131,6 +171,7 @@ function SettingsContent() {
           use_emoji: biz.use_emoji || false,
           timezone: biz.timezone || 'America/New_York',
         })
+        setServices(normalizeServicesForForm(biz.services))
       }
 
       const { data: requests } = await supabase
@@ -164,26 +205,68 @@ function SettingsContent() {
     else alert(data.error || 'Connection failed')
   }
 
+  const updateService = (index, patch) => {
+    setServices(prev => prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)))
+  }
+
+  const addService = (name = '') => {
+    setServices(prev => {
+      if (prev.length === 1 && !prev[0].name.trim() && String(prev[0].price).trim() === '') {
+        return [{ name, price: '', duration_min: 60 }]
+      }
+      return [...prev, { name, price: '', duration_min: 60 }]
+    })
+  }
+
+  const removeService = (index) => {
+    setServices(prev =>
+      prev.length === 1 ? [{ name: '', price: '', duration_min: 60 }] : prev.filter((_, idx) => idx !== index)
+    )
+  }
+
   const handleSave = async () => {
     setStatus('Saving...')
     const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setStatus('Please log in first'); return }
     const { data: stylist } = await supabase.from('stylists').select('id').eq('auth_user_id', user.id).maybeSingle()
     if (!stylist) { setStatus('Error: stylist profile not found'); return }
 
-    const services = form.services_text.split('\n').filter(Boolean).map(line => {
-      const [name, price, duration_min] = line.split(',').map(s => s.trim())
-      return { name, price: Number(price), duration_min: Number(duration_min) }
-    })
+    const cleanedRows = services.filter(
+      s => s.name.trim() || String(s.price).trim() !== ''
+    )
+    const cleanedServices = []
+    for (const s of cleanedRows) {
+      const name = s.name.trim()
+      if (!name) {
+        setStatus('Error: each service needs a name.')
+        return
+      }
+      const priceRaw = String(s.price).trim()
+      const priceNum = priceRaw === '' ? 0 : Number(priceRaw)
+      if (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 100000) {
+        setStatus(`Error: invalid price for "${name}".`)
+        return
+      }
+      const durNum = Number(s.duration_min)
+      const durationMin = Number.isInteger(durNum) && durNum >= 5 && durNum <= 600 ? durNum : 60
+      cleanedServices.push({
+        name,
+        price: Math.round(priceNum * 100) / 100,
+        duration_min: durationMin,
+      })
+    }
+
+    const cleanHoursText = parseBusinessHours(form.business_hours_text).trim()
 
     const { error } = await supabase.from('business_settings').upsert({
       stylist_id: stylist.id,
-      business_name: form.business_name,
-      address: form.address,
-      contact_phone: form.contact_phone,
-      business_hours: { text: form.business_hours_text },
-      services,
+      business_name: form.business_name.trim(),
+      address: form.address.trim(),
+      contact_phone: form.contact_phone.trim(),
+      business_hours: { text: cleanHoursText },
+      services: cleanedServices,
       booking_mode: form.booking_mode,
-      min_advance_hours: Number(form.min_advance_hours),
+      min_advance_hours: Number(form.min_advance_hours) || 24,
       cancellation_policy: form.cancellation_policy,
       available_slots_text: form.available_slots_text,
       tone: form.tone,
@@ -481,9 +564,79 @@ function SettingsContent() {
               </div>
 
               <div className="border-t border-line pt-6">
-                <h3 className={sectionTitle}>Services &amp; pricing</h3>
-                <p className={`${helper} mb-3`}>One per line: Name, Price, Duration in minutes.</p>
-                <textarea className={`${input} h-28 font-mono text-[13.5px]`} placeholder={"Haircut,30,30\nHighlights,80,120"} value={form.services_text} onChange={e => setForm({ ...form, services_text: e.target.value })} />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <h3 className={sectionTitle}>Services &amp; pricing</h3>
+                  <span className={helper}>Price ($) &amp; duration</span>
+                </div>
+                <p className={`${helper} mb-3`}>
+                  Pick a quick service or add your own. AI uses this to quote prices and estimate appointment length.
+                </p>
+
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {SERVICE_CHIPS.map(chip => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => addService(chip)}
+                      className="rounded-full border border-line bg-white px-3 py-1 text-[12.5px] text-ink transition hover:border-oxblood"
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2.5">
+                  {services.map((s, i) => (
+                    <div key={i} className="grid grid-cols-[1fr_92px_108px_auto] gap-2 items-center">
+                      <input
+                        className={input}
+                        placeholder="Service name (e.g. Haircut)"
+                        value={s.name}
+                        onChange={e => updateService(i, { name: e.target.value })}
+                      />
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[14px] text-mute">$</span>
+                        <input
+                          className={`${input} pl-6`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          placeholder="0"
+                          aria-label="Price"
+                          value={s.price}
+                          onChange={e => updateService(i, { price: e.target.value })}
+                        />
+                      </div>
+                      <select
+                        className={input}
+                        aria-label="Duration in minutes"
+                        value={s.duration_min}
+                        onChange={e => updateService(i, { duration_min: Number(e.target.value) })}
+                      >
+                        {DURATION_OPTIONS.map(mins => (
+                          <option key={mins} value={mins}>{mins} min</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => removeService(i)}
+                        className="px-2 py-2 text-mute hover:text-oxblood transition"
+                        aria-label="Remove service"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => addService('')}
+                  className="mt-3 text-[13px] font-medium text-oxblood hover:underline"
+                >
+                  + Add another service
+                </button>
               </div>
 
               <div className="border-t border-line pt-6 space-y-4">
