@@ -125,6 +125,7 @@ function SettingsContent() {
     timezone: 'America/New_York',
   })
   const [services, setServices] = useState([{ name: '', price: '', duration_min: 60 }])
+  const [focusServiceIdx, setFocusServiceIdx] = useState(null)
   const [status, setStatus] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [planType, setPlanType] = useState('free')
@@ -212,8 +213,10 @@ function SettingsContent() {
   const addService = (name = '') => {
     setServices(prev => {
       if (prev.length === 1 && !prev[0].name.trim() && String(prev[0].price).trim() === '') {
+        if (!name) setFocusServiceIdx(0)
         return [{ name, price: '', duration_min: 60 }]
       }
+      if (!name) setFocusServiceIdx(prev.length)
       return [...prev, { name, price: '', duration_min: 60 }]
     })
   }
@@ -583,12 +586,25 @@ function SettingsContent() {
                       + {chip}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => addService('')}
+                    className="rounded-full border border-dashed border-oxblood/50 bg-oxblood/5 px-3 py-1 text-[12.5px] font-medium text-oxblood transition hover:border-oxblood hover:bg-oxblood/10"
+                  >
+                    + Custom
+                  </button>
                 </div>
 
                 <div className="space-y-2.5">
                   {services.map((s, i) => (
                     <div key={i} className="grid grid-cols-[1fr_92px_108px_auto] gap-2 items-center">
                       <input
+                        ref={el => {
+                          if (el && focusServiceIdx === i) {
+                            el.focus()
+                            setFocusServiceIdx(null)
+                          }
+                        }}
                         className={input}
                         placeholder="Service name (e.g. Haircut)"
                         value={s.name}
