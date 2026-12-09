@@ -6,9 +6,9 @@ import { unlockMessage } from '@/lib/unlock-message'
 import { computeUsage } from '@/lib/usage'
 import { useRouter, useSearchParams } from 'next/navigation'
 
-// Team Salon is shown as "coming soon" and can't be bought yet. Set to true when it goes on sale
-// (also add 'team' to SELLABLE_PLANS in app/api/checkout/route.js).
-const TEAM_ON_SALE = false
+// Team Salon is on sale. Set to false to show it as "coming soon" again
+// (also remove 'team' from SELLABLE_PLANS in app/api/checkout/route.js).
+const TEAM_ON_SALE = true
 
 function HomeContent() {
   const [session, setSession] = useState<any>(undefined)
