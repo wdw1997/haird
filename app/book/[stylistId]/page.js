@@ -193,6 +193,185 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
   )
 }
 
+function ManageBookingModal({ stylistId, biz }) {
+  const [open, setOpen] = useState(false)
+  const [phone, setPhone] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [bookings, setBookings] = useState(null)
+  const [salonInfo, setSalonInfo] = useState(null)
+  const [cancellingId, setCancellingId] = useState(null)
+  const [feedback, setFeedback] = useState('')
+  const [errMsg, setErrMsg] = useState('')
+
+  const handleLookup = async (e) => {
+    e.preventDefault()
+    setErrMsg('')
+    setFeedback('')
+    if (!isValidUsPhone(phone)) {
+      setErrMsg('Please enter a valid US phone number.')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await fetch('/api/appointments/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stylistId, phone }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setErrMsg(data.error || 'Could not look up your booking.')
+      } else {
+        setBookings(data.appointments || [])
+        setSalonInfo(data.salon || null)
+      }
+    } catch {
+      setErrMsg('Network error. Please try again.')
+    }
+    setLoading(false)
+  }
+
+  const handleCancel = async (requestId) => {
+    if (!window.confirm('Are you sure you want to cancel this appointment?')) return
+    setCancellingId(requestId)
+    setErrMsg('')
+    setFeedback('')
+    try {
+      const res = await fetch('/api/appointments/cancel-by-customer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId,
+          phone,
+          reason: 'Rescheduled or requested time did not work',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setErrMsg(data.error || 'Failed to cancel appointment.')
+      } else {
+        setBookings((prev) => (prev || []).filter((item) => item.id !== requestId))
+        setFeedback('Your appointment has been cancelled. You can book a new time anytime.')
+      }
+    } catch {
+      setErrMsg('Network error. Please try again.')
+    }
+    setCancellingId(null)
+  }
+
+  const tz = salonInfo?.timezone || 'America/New_York'
+  const salonPhone = salonInfo?.phone || biz?.contact_phone || ''
+  const salonDial = salonPhone.replace(/[^\d+]/g, '')
+
+  return (
+    <>
+      <div style={{ marginTop: 28, paddingTop: 18, borderTop: '1px solid #eee', textAlign: 'center' }}>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          style={{ background: 'none', border: 'none', color: '#555', fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          Manage or cancel an existing booking
+        </button>
+      </div>
+
+      {open && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 420, padding: 24, boxShadow: '0 10px 30px rgba(0,0,0,0.2)', textAlign: 'left' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h2 style={{ fontSize: 18, margin: 0 }}>Manage Your Booking</h2>
+              <button
+                type="button"
+                onClick={() => { setOpen(false); setBookings(null); setErrMsg(''); setFeedback('') }}
+                style={{ background: 'none', border: 'none', fontSize: 18, color: '#666', cursor: 'pointer' }}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p style={{ fontSize: 13, color: '#666', marginTop: 0, marginBottom: 12 }}>
+              Enter the phone number you booked with to view or cancel your upcoming appointment.
+            </p>
+
+            <form onSubmit={handleLookup} style={{ display: 'flex', gap: 8 }}>
+              <div style={{ ...inputStyle, width: 54, flex: 'none', textAlign: 'center', background: '#f5f5f5', color: '#444', fontWeight: 600 }}>+1</div>
+              <input
+                type="tel"
+                inputMode="tel"
+                placeholder="(555) 123-4567"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                style={{ ...inputStyle, flex: 1, width: 'auto' }}
+                required
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                style={{ padding: '0 16px', background: loading ? '#999' : '#111', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: loading ? 'not-allowed' : 'pointer' }}
+              >
+                {loading ? '...' : 'Find'}
+              </button>
+            </form>
+
+            {errMsg && <p style={{ color: '#d93025', fontSize: 13, marginTop: 10, marginBottom: 0 }}>{errMsg}</p>}
+            {feedback && <p style={{ color: '#166534', background: '#f0fdf4', padding: '8px 10px', borderRadius: 8, fontSize: 13, marginTop: 10, marginBottom: 0 }}>{feedback}</p>}
+
+            {bookings && bookings.length === 0 && (
+              <p style={{ fontSize: 13, color: '#666', textAlign: 'center', padding: '18px 0 6px' }}>
+                No upcoming pending or confirmed bookings found for this number.
+              </p>
+            )}
+
+            {bookings && bookings.length > 0 && (
+              <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {bookings.map((b) => (
+                  <div key={b.id} style={{ border: '1px solid #e5e5e5', borderRadius: 10, padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: '#111' }}>{b.service_type || 'Appointment'}</div>
+                      <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>
+                        {b.requested_start
+                          ? new Date(b.requested_start).toLocaleString('en-US', {
+                              timeZone: tz,
+                              weekday: 'short',
+                              month: 'short',
+                              day: 'numeric',
+                              hour: 'numeric',
+                              minute: '2-digit',
+                            })
+                          : 'Time pending'}
+                      </div>
+                      <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', padding: '2px 6px', borderRadius: 4, background: b.status === 'confirmed' ? '#dcfce7' : '#fef3c7', color: b.status === 'confirmed' ? '#166534' : '#92400e' }}>
+                        {b.status}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={cancellingId === b.id}
+                      onClick={() => handleCancel(b.id)}
+                      style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: 13, fontWeight: 600, cursor: cancellingId === b.id ? 'not-allowed' : 'pointer' }}
+                    >
+                      {cancellingId === b.id ? 'Cancelling...' : 'Cancel'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {salonPhone && (
+              <p style={{ fontSize: 12, color: '#666', textAlign: 'center', marginTop: 16, marginBottom: 0, paddingTop: 12, borderTop: '1px solid #f0f0f0' }}>
+                Need help? Call or text {salonInfo?.name || biz?.business_name || 'the salon'} at{' '}
+                <a href={`tel:${salonDial}`} style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>{salonPhone}</a>
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function PublicBookingPage() {
   const { stylistId } = useParams()
 
@@ -281,6 +460,7 @@ export default function PublicBookingPage() {
           Thanks{contact.name ? `, ${contact.name}` : ''}! {biz?.business_name || 'We'} {biz?.can_text ? 'will text you' : 'will contact you'} shortly to confirm
           {form.date && form.time ? ' your requested time' : ''}.
         </p>
+        <ManageBookingModal stylistId={stylistId} biz={biz} />
       </div>
     )
   }
@@ -394,6 +574,8 @@ export default function PublicBookingPage() {
           </form>
         )}
       </div>
+
+      <ManageBookingModal stylistId={stylistId} biz={biz} />
     </div>
   )
 }
