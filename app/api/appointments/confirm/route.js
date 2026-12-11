@@ -121,7 +121,7 @@ export async function POST(req) {
   }
 
   try {
-    await createCalendarEvent(stylist.id, {
+    const createdEvent = await createCalendarEvent(stylist.id, {
       summary: `Appointment: ${reqRow.service_type || 'Service'}`,
       description: `Customer phone: ${reqRow.phone_number}\nNotes: ${reqRow.notes || ''}`,
       startISO,
@@ -129,7 +129,12 @@ export async function POST(req) {
       timeZone,
     })
     await supabaseAdmin.from('appointment_requests')
-      .update({ status: 'confirmed', requested_start: startISO, requested_end: endISO })
+      .update({
+        status: 'confirmed',
+        requested_start: startISO,
+        requested_end: endISO,
+        ...(createdEvent?.id ? { google_event_id: createdEvent.id } : {}),
+      })
       .eq('id', requestId)
 
     // The calendar write already succeeded — a failed text must not turn
