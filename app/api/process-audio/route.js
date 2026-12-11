@@ -25,7 +25,6 @@ export async function POST(req) {
     return Response.json({ error: 'Account not found' }, { status: 404 })
   }
 
-  // Quick early "no" without touching the database again.
   if (isQuotaExceeded(stylist, 'voice')) {
     return Response.json({ error: quotaMessage(quotaReason(stylist, 'voice'), 'voice') }, { status: 403 })
   }
@@ -33,70 +32,106 @@ export async function POST(req) {
   const formData = await req.formData()
   const audioFile = formData.get('audio')
   const clientId = formData.get('clientId') || null
+  // Default to review-first mode so the stylist can inspect/edit the formula before saving.
+  const autoSave = formData.get('autoSave') === 'true'
   if (!audioFile) {
     return Response.json({ error: 'No audio file received' }, { status: 400 })
   }
 
-  // Reserve one voice unit atomically BEFORE the paid speech/AI calls.
   const spent = await consumeQuota(supabaseAdmin, stylist, 'voice')
   if (!spent.ok) {
     return Response.json({ error: quotaMessage(spent.reason, 'voice') }, { status: 403 })
   }
 
   try {
+    let priorFormulasContext = ''
+    let preselectedClient = null
+    if (clientId) {
+      const { data: client } = await supabaseAdmin
+        .from('clients')
+        .select('id, name, formulas(formula_text, service_type, created_at)')
+        .eq('id', clientId)
+        .eq('stylist_id', stylist.id)
+        .maybeSingle()
+      if (client) {
+        preselectedClient = client
+        const recent = (client.formulas || [])
+          .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+          .slice(0, 3)
+          .map(f => `${f.service_type || 'Formula'}: ${f.formula_text}`)
+          .join(' | ')
+        if (recent) {
+          priorFormulasContext = `Selected client "${client.name || ''}" recent formulas for terminology reference: ${recent}`
+        }
+      }
+    }
 
-  const transcription = await whisperClient.audio.transcriptions.create({
-    file: audioFile,
-    model: STT_MODEL,
-    prompt: "This is a hair salon voice memo about hair coloring formulas. Common terms include: gloss, toner, volume (like 20 volume, 30 volume), highlights, balayage, bleach, developer, foils.",
-  })
-  const text = transcription.text
-
-  const completion = await qwen.chat.completions.create({
-    model: QWEN_MODEL,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: `You are a professional hairdressing assistant responsible for extracting hair color/formula information from a voice transcript and returning JSON:
-      {"customer_name": "customer name", "service_type": "service type", "formula": "formula details", "notes": "notes"}
-      Rules: only extract information explicitly mentioned in the text; leave fields not mentioned as an empty string; do not make anything up.` },
-      { role: 'user', content: text },
-    ],
-  })
-
-  let extracted
-  try {
-    extracted = JSON.parse(completion.choices[0].message.content)
-  } catch (e) {
-    console.error('AI extraction parse failed:', e)
-    extracted = { customer_name: '', service_type: '', formula: '', notes: text }
-  }
-
-  let resolvedClientId = null
-  if (clientId) {
-    const { data: client } = await supabaseAdmin
-      .from('clients').select('id').eq('id', clientId).eq('stylist_id', stylist.id).maybeSingle()
-    if (client) resolvedClientId = client.id
-  } else if (extracted.customer_name) {
-    const { data: match } = await supabaseAdmin
-      .from('clients').select('id').eq('stylist_id', stylist.id)
-      .ilike('name', extracted.customer_name).maybeSingle()
-    if (match) resolvedClientId = match.id
-  }
-
-  let saved = false
-  if (resolvedClientId) {
-    const { error } = await supabaseAdmin.from('formulas').insert({
-      client_id: resolvedClientId,
-      formula_text: extracted.formula,
-      service_type: extracted.service_type,
-      notes: extracted.notes,
+    const transcription = await whisperClient.audio.transcriptions.create({
+      file: audioFile,
+      model: STT_MODEL,
+      prompt: [
+        'Hair salon voice memo recording hair color formulas, ratios, developer volumes, and processing times.',
+        'Common terms and formats: 6/77, 7/1, 8/0, 9/16, 0/00, 7N, 8V, 09V, 09N, 10 volume, 20 volume, 30 volume, 40 volume,',
+        '3%, 6%, 9%, 12% developer, 1:1, 1:1.5, 1:2 ratio, 30g, 45g, 60g, gloss, toner, root smudge, shadow root,',
+        'highlights, babylights, balayage, bleach, lightener, Olaplex, K18, Shades EQ, Wella Koleston, L\'Oreal Majirel.',
+        '染发配方, 双氧奶, 漂粉, 挑染, 补根, 调彩, 比例, 克.',
+      ].join(' '),
     })
-    saved = !error
-  }
+    const text = transcription.text
 
-  return Response.json({ transcript: text, extracted, saved, needsClientLink: !resolvedClientId })
+    const completion = await qwen.chat.completions.create({
+      model: QWEN_MODEL,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: `You are a professional hairdressing assistant responsible for extracting hair color/formula information from a voice transcript and returning JSON:
+{"customer_name": "customer name", "service_type": "service type", "formula": "formula details", "notes": "notes"}
+Rules:
+- Only extract information explicitly mentioned in the transcript; leave unmentioned fields as an empty string ""; do not invent details.
+- Normalize obvious speech-to-text homophones in hairdressing terms (e.g., "twenty volume" -> "20 Vol", "six percent" -> "6%", "one to one point five" -> "1:1.5", "thirty grams" -> "30g") while preserving the exact numbers spoken.
+- Keep the original language (Chinese or English or mixed) used by the stylist for formula details and notes.
+${priorFormulasContext ? `- ${priorFormulasContext}` : ''}`,
+        },
+        { role: 'user', content: text },
+      ],
+    })
+
+    let extracted
+    try {
+      extracted = JSON.parse(completion.choices[0].message.content)
+    } catch (e) {
+      console.error('AI extraction parse failed:', e)
+      extracted = { customer_name: '', service_type: '', formula: '', notes: text }
+    }
+
+    let resolvedClientId = preselectedClient?.id || null
+    if (!resolvedClientId && extracted.customer_name) {
+      const { data: match } = await supabaseAdmin
+        .from('clients').select('id').eq('stylist_id', stylist.id)
+        .ilike('name', extracted.customer_name.trim()).maybeSingle()
+      if (match) resolvedClientId = match.id
+    }
+
+    let saved = false
+    if (autoSave && resolvedClientId && (extracted.formula || extracted.notes)) {
+      const { error } = await supabaseAdmin.from('formulas').insert({
+        client_id: resolvedClientId,
+        formula_text: extracted.formula,
+        service_type: extracted.service_type,
+        notes: extracted.notes,
+      })
+      saved = !error
+    }
+
+    return Response.json({
+      transcript: text,
+      extracted,
+      matchedClientId: resolvedClientId,
+      saved,
+      needsClientLink: !resolvedClientId,
+    })
   } catch (err) {
-    // Transcription / AI failed: the owner got nothing, so don't charge them.
     console.error('process-audio failed:', err)
     await refundQuota(supabaseAdmin, stylist, 'voice')
     return Response.json({ error: 'Could not process the recording — please try again.' }, { status: 500 })
