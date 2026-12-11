@@ -126,6 +126,7 @@ function SettingsContent() {
   })
   const [services, setServices] = useState([{ name: '', price: '', duration_min: 60 }])
   const [focusServiceIdx, setFocusServiceIdx] = useState(null)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [status, setStatus] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [planType, setPlanType] = useState('free')
@@ -174,6 +175,7 @@ function SettingsContent() {
         })
         setServices(normalizeServicesForForm(biz.services))
       }
+      setSettingsLoaded(true)
 
       const { data: requests } = await supabase
         .from('appointment_requests').select('*').eq('stylist_id', stylist.id).eq('status', 'pending')
@@ -277,13 +279,7 @@ function SettingsContent() {
       timezone: form.timezone,
       updated_at: new Date().toISOString(),
     })
-    if (error) {
-      setStatus('Save failed: ' + error.message)
-    } else if (cleanedServices.length === 0) {
-      setStatus('Saved successfully! (Tip: add services & prices above so the AI can quote prices and estimate duration automatically.)')
-    } else {
-      setStatus('Saved successfully!')
-    }
+    setStatus(error ? 'Save failed: ' + error.message : 'Saved successfully!')
   }
 
   const fetchCalendar = async () => {
@@ -415,6 +411,7 @@ function SettingsContent() {
     ).length
   })
 
+  const hasServices = services.some(s => s.name.trim().length > 0)
   const bookingUrl = stylistId && typeof window !== 'undefined' ? `${window.location.origin}/book/${stylistId}` : ''
 
   return (
@@ -601,6 +598,21 @@ function SettingsContent() {
                   </button>
                 </div>
 
+                {settingsLoaded && !hasServices && (
+                  <div
+                    role="alert"
+                    className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900"
+                  >
+                    <span className="shrink-0 text-base leading-none">⚠️</span>
+                    <div>
+                      <p className="font-semibold">No services or prices added yet</p>
+                      <p className="mt-0.5 text-amber-800">
+                        When customers ask about pricing, the AI won&apos;t be able to quote automatically. Tap a quick tag above (e.g. <strong>+ Haircut</strong>, <strong>+ Color</strong>) to add your menu.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-2.5">
                   {services.map((s, i) => (
                     <div key={i} className="grid grid-cols-[1fr_92px_108px_auto] gap-2 items-center">
@@ -730,6 +742,17 @@ function SettingsContent() {
               </div>
 
               <div className="border-t border-line pt-6">
+                {settingsLoaded && !hasServices && (
+                  <div
+                    role="alert"
+                    className="mb-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900"
+                  >
+                    <span className="shrink-0">⚠️</span>
+                    <span>
+                      You haven&apos;t added any services yet — add them in <strong>Services &amp; pricing</strong> above so the AI can quote prices.
+                    </span>
+                  </div>
+                )}
                 <button onClick={handleSave} className={`${primaryBtn} w-full`}>Save Settings</button>
                 {status && <p className={`${helper} mt-2.5 text-center`}>{status}</p>}
               </div>
