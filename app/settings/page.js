@@ -277,7 +277,13 @@ function SettingsContent() {
       timezone: form.timezone,
       updated_at: new Date().toISOString(),
     })
-    setStatus(error ? 'Save failed: ' + error.message : 'Saved successfully!')
+    if (error) {
+      setStatus('Save failed: ' + error.message)
+    } else if (cleanedServices.length === 0) {
+      setStatus('Saved successfully! (Tip: add services & prices above so the AI can quote prices and estimate duration automatically.)')
+    } else {
+      setStatus('Saved successfully!')
+    }
   }
 
   const fetchCalendar = async () => {
