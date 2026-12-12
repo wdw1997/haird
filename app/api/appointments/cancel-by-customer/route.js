@@ -2,8 +2,17 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { normalizeUsPhone } from '@/lib/phone'
 import { deleteCalendarEvent } from '@/lib/google-calendar'
 import { sendEmail } from '@/lib/resend-client'
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function extractStoredCode(appt) {
+  if (appt?.booking_code) return String(appt.booking_code).trim().toUpperCase()
+  const m = String(appt?.notes || '').match(/\[Code:([A-Z0-9]{4,10})\]/i)
+  return m ? m[1].toUpperCase() : ''
+}
 
 function escapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({
@@ -13,11 +22,22 @@ function escapeHtml(v) {
 
 export async function POST(req) {
   try {
-    const { requestId, phone, reason } = await req.json()
+    const { requestId, phone, bookingCode, reason } = await req.json()
     const normalized = normalizeUsPhone(phone)
+    const inputCode = String(bookingCode || '').trim().toUpperCase()
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 300) : ''
 
-    if (!requestId || !normalized) {
+    if (!UUID_RE.test(String(requestId || '')) || !normalized) {
       return Response.json({ error: 'Invalid request.' }, { status: 400 })
+    }
+
+    const ip = getClientIp(req)
+    const rl = await checkRateLimit({ key: `cancel:${ip}:${requestId}`, max: 5, windowMs: 60_000 })
+    if (!rl.allowed) {
+      return Response.json(
+        { error: 'Too many cancellation attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+      )
     }
 
     const supabaseAdmin = getSupabaseAdmin()
@@ -33,6 +53,14 @@ export async function POST(req) {
 
     if (appt.phone_number !== normalized) {
       return Response.json({ error: 'Phone number does not match.' }, { status: 403 })
+    }
+
+    const storedCode = extractStoredCode(appt)
+    if (storedCode && inputCode !== storedCode) {
+      return Response.json(
+        { error: 'Invalid or missing booking code. Please enter the code shown when you booked.' },
+        { status: 403 }
+      )
     }
 
     if (appt.status === 'cancelled') {
@@ -88,7 +116,7 @@ export async function POST(req) {
               <li><strong>Phone:</strong> ${escapeHtml(appt.phone_number)}</li>
               <li><strong>Service:</strong> ${escapeHtml(appt.service_type || 'Service')}</li>
               <li><strong>Time:</strong> ${escapeHtml(timeLabel)} (${escapeHtml(tz)})</li>
-              ${reason ? `<li><strong>Reason:</strong> ${escapeHtml(reason)}</li>` : ''}
+              ${cleanReason ? `<li><strong>Reason:</strong> ${escapeHtml(cleanReason)}</li>` : ''}
             </ul>
             <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">View your dashboard</a></p>`,
         })
