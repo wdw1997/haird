@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
@@ -8,13 +9,22 @@ import { sendEmail } from '@/lib/resend-client'
 export const dynamic = 'force-dynamic'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+function generateBookingCode() {
+  const bytes = crypto.randomBytes(6)
+  let code = ''
+  for (let i = 0; i < 6; i++) {
+    code += CODE_CHARS[bytes[i] % CODE_CHARS.length]
+  }
+  return code
+}
 
 function escapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-// GET /api/book/:stylistId  -> public info the booking page needs.
-// Only public fields are returned (no tokens, no owner email).
+// GET /api/book/:stylistId -> public info the booking page needs.
 export async function GET(_req, { params }) {
   const { stylistId } = await params
   if (!UUID_RE.test(String(stylistId))) {
@@ -41,7 +51,7 @@ export async function GET(_req, { params }) {
   })
 }
 
-// POST /api/book/:stylistId  -> the "Quick form" request.
+// POST /api/book/:stylistId -> the "Quick form" request.
 export async function POST(req, { params }) {
   const { stylistId } = await params
   if (!UUID_RE.test(String(stylistId))) {
@@ -91,7 +101,6 @@ export async function POST(req, { params }) {
     return Response.json({ error: 'Please choose a time in the future.' }, { status: 400 })
   }
 
-  // Find or create the client record.
   let clientId = null
   const { data: existing } = await supabaseAdmin
     .from('clients').select('id').eq('phone_number', phone).eq('stylist_id', stylistId).maybeSingle()
@@ -105,13 +114,20 @@ export async function POST(req, { params }) {
     clientId = created?.id || null
   }
 
-  // Avoid duplicate pending requests for the same slot (double click / refresh).
   const { data: dup } = await supabaseAdmin
-    .from('appointment_requests').select('id')
+    .from('appointment_requests').select('id, notes')
     .eq('stylist_id', stylistId).eq('phone_number', phone)
     .eq('requested_start', startISO).eq('status', 'pending').maybeSingle()
 
-  if (!dup) {
+  let bookingCode = ''
+  if (dup) {
+    const m = String(dup.notes || '').match(/\[Code:([A-Z0-9]{4,10})\]/i)
+    bookingCode = m ? m[1].toUpperCase() : generateBookingCode()
+  } else {
+    bookingCode = generateBookingCode()
+    const baseNote = message ? `Requested via form: ${date} ${time}. ${message}` : `Requested via form: ${date} ${time}`
+    const noteWithCode = `${baseNote} [Code:${bookingCode}]`
+
     const { error: insertError } = await supabaseAdmin.from('appointment_requests').insert({
       stylist_id: stylistId,
       client_id: clientId,
@@ -119,7 +135,7 @@ export async function POST(req, { params }) {
       service_type: service || null,
       requested_start: startISO,
       requested_end: endISO,
-      notes: message ? `Requested via form: ${date} ${time}. ${message}` : `Requested via form: ${date} ${time}`,
+      notes: noteWithCode,
       status: 'pending',
       source: 'form',
       sms_consent: true,
@@ -138,6 +154,7 @@ export async function POST(req, { params }) {
             <p><strong>Name:</strong> ${escapeHtml(name || 'Not provided')}<br/>
             <strong>Phone:</strong> ${escapeHtml(phone)}<br/>
             <strong>Service:</strong> ${escapeHtml(service || 'Not specified')}<br/>
+            <strong>Booking code:</strong> ${escapeHtml(bookingCode)}<br/>
             <strong>Requested time:</strong> ${escapeHtml(date)} ${escapeHtml(time)} (${escapeHtml(timeZone)})<br/>
             <strong>Note:</strong> ${escapeHtml(message || '—')}</p>
             <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">Review and confirm in your dashboard</a></p>`,
@@ -148,5 +165,5 @@ export async function POST(req, { params }) {
     }
   }
 
-  return Response.json({ ok: true })
+  return Response.json({ ok: true, bookingCode })
 }
