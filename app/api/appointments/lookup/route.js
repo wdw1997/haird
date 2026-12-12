@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { normalizeUsPhone } from '@/lib/phone'
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +16,15 @@ export async function POST(req) {
     const normalized = normalizeUsPhone(phone)
     if (!normalized) {
       return Response.json({ error: 'Please enter a valid US phone number.' }, { status: 400 })
+    }
+
+    const ip = getClientIp(req)
+    const rl = await checkRateLimit({ key: `lookup:${ip}:${stylistId}`, max: 8, windowMs: 60_000 })
+    if (!rl.allowed) {
+      return Response.json(
+        { error: 'Too many lookup attempts. Please wait a minute and try again.' },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+      )
     }
 
     const supabaseAdmin = getSupabaseAdmin()
