@@ -17,12 +17,16 @@ function verifySignature(rawBody, signature, secret) {
   return crypto.timingSafeEqual(a, b)
 }
 
-// Calls a database function and throws if it errors, so the webhook answers 500
-// and Creem retries. A function returning false just means "no such stylist".
+// Calls a database function and throws on ANY failure, so the webhook answers
+// 500 instead of 200. Answering 200 tells Creem "done" even though the
+// customer paid and nothing was applied; a 500 keeps the delivery visible as
+// failed (and retried) so the payment can be fixed.
 async function rpc(supabaseAdmin, fn, args) {
   const { data, error } = await supabaseAdmin.rpc(fn, args)
   if (error) throw new Error(`${fn} failed: ${error.message}`)
-  if (data === false) console.error(`${fn}: stylist not found or plan not configured`, args)
+  // The functions return false when the stylist does not exist or the plan is not configured.
+  if (data === false) throw new Error(`${fn} returned false (stylist not found or plan not configured): ${JSON.stringify(args)}`)
+  return data
 }
 
 export async function POST(req) {
@@ -67,7 +71,7 @@ export async function POST(req) {
 
     switch (eventType) {
       case 'checkout.completed': {
-        if (!stylistId) { console.error('Webhook missing stylist_id:', metadata); break }
+        if (!stylistId) throw new Error(`checkout.completed without stylist_id: ${JSON.stringify(metadata)}`)
 
         if (metadata.type === 'addon') {
           // One-time top-up pack: only adds bonus allowance, the plan itself is unchanged.
@@ -76,21 +80,21 @@ export async function POST(req) {
         }
 
         // Otherwise a subscription plan is being activated for the first time.
-        if (!PAID_PLANS.includes(metadata.plan)) { console.error('Webhook missing a valid plan:', metadata); break }
+        if (!PAID_PLANS.includes(metadata.plan)) throw new Error(`checkout.completed without a valid plan: ${JSON.stringify(metadata)}`)
         await rpc(supabaseAdmin, 'apply_plan', { p_stylist: stylistId, p_plan: metadata.plan })
         break
       }
 
       // Each successful renewal: new plan limits, usage back to zero, last cycle's pack cleared.
       case 'subscription.paid': {
-        if (!stylistId || !PAID_PLANS.includes(metadata.plan)) { console.error('Webhook missing required metadata:', metadata); break }
+        if (!stylistId || !PAID_PLANS.includes(metadata.plan)) throw new Error(`subscription.paid without stylist_id/valid plan: ${JSON.stringify(metadata)}`)
         await rpc(supabaseAdmin, 'apply_plan', { p_stylist: stylistId, p_plan: metadata.plan })
         break
       }
 
       case 'subscription.canceled':
       case 'subscription.expired': {
-        if (!stylistId) { console.error('Webhook missing stylist_id, cannot downgrade:', metadata); break }
+        if (!stylistId) throw new Error(`${eventType} without stylist_id, cannot downgrade: ${JSON.stringify(metadata)}`)
         await rpc(supabaseAdmin, 'downgrade_to_free', { p_stylist: stylistId })
         break
       }
@@ -106,9 +110,13 @@ export async function POST(req) {
 
     return new Response('OK', { status: 200 })
   } catch (err) {
-    console.error('Error processing Creem webhook:', err)
+    console.error(`[creem-webhook] FAILED ${eventType} ${eventId} — payment may not have been applied:`, err)
     // Release the claim so Creem's retry is processed instead of skipped.
-    await supabaseAdmin.from('creem_webhook_events').delete().eq('id', eventId)
+    const { error: releaseError } = await supabaseAdmin.from('creem_webhook_events').delete().eq('id', eventId)
+    if (releaseError) {
+      // The retry will now be answered "Already processed" and skipped, so this one needs a manual fix.
+      console.error(`[creem-webhook] CRITICAL: could not release claim for ${eventId}; apply this event manually:`, releaseError)
+    }
     return new Response('Internal error', { status: 500 })
   }
 }
