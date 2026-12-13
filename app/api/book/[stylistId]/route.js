@@ -1,25 +1,14 @@
-import crypto from 'crypto'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
 import { zonedTimeToUtcISO } from '@/lib/google-calendar'
 import { smsEnabledFor } from '@/lib/send-sms'
 import { sendEmail } from '@/lib/resend-client'
+import { generateBookingCode, extractBookingCode, withBookingCode } from '@/lib/booking-code'
 
 export const dynamic = 'force-dynamic'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
-function generateBookingCode() {
-  const bytes = crypto.randomBytes(6)
-  let code = ''
-  for (let i = 0; i < 6; i++) {
-    code += CODE_CHARS[bytes[i] % CODE_CHARS.length]
-  }
-  return code
-}
-
 function escapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
@@ -121,12 +110,11 @@ export async function POST(req, { params }) {
 
   let bookingCode = ''
   if (dup) {
-    const m = String(dup.notes || '').match(/\[Code:([A-Z0-9]{4,10})\]/i)
-    bookingCode = m ? m[1].toUpperCase() : generateBookingCode()
+    bookingCode = extractBookingCode(dup) || generateBookingCode()
   } else {
     bookingCode = generateBookingCode()
     const baseNote = message ? `Requested via form: ${date} ${time}. ${message}` : `Requested via form: ${date} ${time}`
-    const noteWithCode = `${baseNote} [Code:${bookingCode}]`
+    const noteWithCode = withBookingCode(baseNote, bookingCode)
 
     const { error: insertError } = await supabaseAdmin.from('appointment_requests').insert({
       stylist_id: stylistId,
