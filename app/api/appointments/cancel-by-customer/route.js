@@ -3,16 +3,11 @@ import { normalizeUsPhone } from '@/lib/phone'
 import { deleteCalendarEvent } from '@/lib/google-calendar'
 import { sendEmail } from '@/lib/resend-client'
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { normalizeBookingCode, extractBookingCode, codesMatch } from '@/lib/booking-code'
 
 export const dynamic = 'force-dynamic'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-function extractStoredCode(appt) {
-  if (appt?.booking_code) return String(appt.booking_code).trim().toUpperCase()
-  const m = String(appt?.notes || '').match(/\[Code:([A-Z0-9]{4,10})\]/i)
-  return m ? m[1].toUpperCase() : ''
-}
 
 function escapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({
@@ -24,7 +19,7 @@ export async function POST(req) {
   try {
     const { requestId, phone, bookingCode, reason } = await req.json()
     const normalized = normalizeUsPhone(phone)
-    const inputCode = String(bookingCode || '').trim().toUpperCase()
+    const inputCode = normalizeBookingCode(bookingCode)
     const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 300) : ''
 
     if (!UUID_RE.test(String(requestId || '')) || !normalized) {
@@ -40,6 +35,14 @@ export async function POST(req) {
       )
     }
 
+    const byPhone = await checkRateLimit({ key: `cancel:phone:${normalized}`, max: 10, windowMs: 60_000 })
+    if (!byPhone.allowed) {
+      return Response.json(
+        { error: 'Too many cancellation attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(byPhone.retryAfterSec) } }
+      )
+    }
+
     const supabaseAdmin = getSupabaseAdmin()
     const { data: appt, error: fetchErr } = await supabaseAdmin
       .from('appointment_requests')
@@ -51,14 +54,12 @@ export async function POST(req) {
       return Response.json({ error: 'Appointment not found.' }, { status: 404 })
     }
 
-    if (appt.phone_number !== normalized) {
-      return Response.json({ error: 'Phone number does not match.' }, { status: 403 })
-    }
-
-    const storedCode = extractStoredCode(appt)
-    if (storedCode && inputCode !== storedCode) {
+    // Phone AND booking code must both match. A booking that has no code on
+    // file (e.g. entered by the owner by hand) cannot be cancelled online.
+    // One message for both failures, so it does not reveal which part was wrong.
+    if (appt.phone_number !== normalized || !codesMatch(extractBookingCode(appt), inputCode)) {
       return Response.json(
-        { error: 'Invalid or missing booking code. Please enter the code shown when you booked.' },
+        { error: 'We could not verify this booking. Please check your phone number and booking code, or contact the salon.' },
         { status: 403 }
       )
     }
@@ -67,12 +68,24 @@ export async function POST(req) {
       return Response.json({ ok: true, alreadyCancelled: true })
     }
 
-    const { error: updateErr } = await supabaseAdmin
+    // Atomic: only one request can move a pending/confirmed booking to
+    // cancelled, so a double click cannot delete the calendar event or email
+    // the owner twice.
+    const { data: cancelled, error: updateErr } = await supabaseAdmin
       .from('appointment_requests')
       .update({ status: 'cancelled' })
       .eq('id', requestId)
+      .in('status', ['pending', 'confirmed'])
+      .select('id')
+      .maybeSingle()
 
     if (updateErr) throw updateErr
+    if (!cancelled) {
+      return Response.json(
+        { error: 'This appointment has already been handled and cannot be cancelled online.' },
+        { status: 409 }
+      )
+    }
 
     if (appt.google_event_id) {
       try {
