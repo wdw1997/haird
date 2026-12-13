@@ -100,7 +100,7 @@ function HomeContent() {
 
   const handleCalendarButtonClick = () => {
     if (isCalendarConnected) {
-      window.open('https://calendar.google.com/calendar/', '_blank', 'noopener,noreferrer')
+      window.open('[https://calendar.google.com/calendar/](https://calendar.google.com/calendar/)', '_blank', 'noopener,noreferrer')
     } else {
       handleConnectGoogle()
     }
@@ -168,7 +168,7 @@ function HomeContent() {
           </header>
 
           {needsSetup && (
-            <Link href="/onboarding" className="mb-6 block rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-sm font-medium text-amber-900">
+            <Link className="mb-6 block rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-sm font-medium text-amber-900" href="/onboarding">
               👋 Finish setting up your salon — takes about 2 minutes →
             </Link>
           )}
@@ -184,7 +184,7 @@ function HomeContent() {
             <div className="mb-6 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-700">
               <div className="font-bold mb-1">⛔ Your free trial has ended</div>
               <p className="mb-3">Your AI assistant is paused and customers can't chat with it. Upgrade to a paid plan to turn it back on.</p>
-              <Link href="#upgrade" className="block text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition">
+              <Link className="block text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition" href="#upgrade">
                 See plans
               </Link>
             </div>
@@ -201,7 +201,7 @@ function HomeContent() {
                     $9.90 Buy Top-up Pack
                   </button>
                 )}
-                <Link href="#upgrade" className="flex-1 text-center bg-white border border-red-300 text-red-600 text-xs font-bold py-2 rounded-lg hover:bg-red-50 transition">
+                <Link className="flex-1 text-center bg-white border border-red-300 text-red-600 text-xs font-bold py-2 rounded-lg hover:bg-red-50 transition" href="#upgrade">
                   Upgrade Plan
                 </Link>
               </div>
@@ -225,7 +225,7 @@ function HomeContent() {
                 One time per Google account.
               </p>
               {needsSetup ? (
-                <Link href="/onboarding" className="block w-full text-center bg-blue-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-blue-700 transition">
+                <Link className="block w-full text-center bg-blue-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-blue-700 transition" href="/onboarding">
                   Finish setup
                 </Link>
               ) : (
@@ -272,13 +272,13 @@ function HomeContent() {
           </div>
 
           <div className="flex flex-col gap-3">
-            <Link href="/record" className="flex items-center justify-center gap-3 rounded-2xl bg-black p-4 text-base font-medium text-white shadow-md transition-transform hover:scale-[1.01] active:scale-95">
+            <Link className="flex items-center justify-center gap-3 rounded-2xl bg-black p-4 text-base font-medium text-white shadow-md transition-transform hover:scale-[1.01] active:scale-95" href="/record">
               <span className="text-xl">🎙️</span> Record Formula
             </Link>
-            <Link href="/clients" className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95">
+            <Link className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95" href="/clients">
               <span className="text-xl">👥</span> Client List
             </Link>
-            <Link href="/inbox" className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95">
+            <Link className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95" href="/inbox">
               <span className="text-xl">📨</span> Conversation History
             </Link>
 
@@ -291,7 +291,7 @@ function HomeContent() {
               <span className="text-xl">📅</span> {isCalendarConnected ? '✓ Connected — tap to view calendar' : 'Connect Google Calendar'}
             </button>
 
-            <Link href="/settings" className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95">
+            <Link className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95" href="/settings">
               <span className="text-xl">⚙️</span> Business Settings
             </Link>
           </div>
@@ -340,10 +340,10 @@ function HomeContent() {
       <nav className="flex items-center justify-between px-6 py-6 max-w-6xl mx-auto">
         <div className="text-xl font-bold tracking-tighter">Veloceia.</div>
         <div className="flex items-center gap-6">
-          <Link href="/affiliate" className="text-sm font-medium hover:text-zinc-500 transition-colors">
+          <Link className="text-sm font-medium hover:text-zinc-500 transition-colors" href="/affiliate">
             Affiliate
           </Link>
-          <Link href="/login" className="text-sm font-medium hover:text-zinc-500 transition-colors">
+          <Link className="text-sm font-medium hover:text-zinc-500 transition-colors" href="/login">
             Log in
           </Link>
         </div>
@@ -360,7 +360,7 @@ function HomeContent() {
           Veloceia is your smart voice & AI chat assistant for salons.
           Record formulas with your voice, let an AI assistant answer your clients' questions on your booking page, and sync your appointments seamlessly with Google Calendar.
         </p>
-        <Link href="/login" className="inline-block bg-black text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300">
+        <Link className="inline-block bg-black text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300" href="/login">
           Start for Free
         </Link>
       </main>
@@ -518,7 +518,7 @@ function HomeContent() {
         </div>
 
         <div className="text-center mt-12">
-          <Link href="/login" className="inline-flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300">
+          <Link className="inline-flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300" href="/login">
             Try it yourself — it's free →
           </Link>
         </div>
@@ -542,7 +542,7 @@ function HomeContent() {
                 <li>• Connect Google Calendar to unlock 400 / 50 / 30</li>
                 <li>• Booking page, calendar &amp; client list stay free</li>
               </ul>
-              <Link href="/login" className="block text-center w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-medium hover:bg-zinc-200 transition">
+              <Link className="block text-center w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-medium hover:bg-zinc-200 transition" href="/login">
                 Sign Up
               </Link>
             </div>
@@ -559,7 +559,7 @@ function HomeContent() {
                 <li>• 350 Booking Confirmation Texts/mo</li>
                 <li>• Priority Support</li>
               </ul>
-              <Link href="/login" className="block text-center w-full py-3 rounded-xl bg-white text-black font-medium hover:bg-zinc-200 transition">
+              <Link className="block text-center w-full py-3 rounded-xl bg-white text-black font-medium hover:bg-zinc-200 transition" href="/login">
                 Upgrade to Pro
               </Link>
             </div>
@@ -574,7 +574,7 @@ function HomeContent() {
                 <li>• Perfect for small salons</li>
               </ul>
               {TEAM_ON_SALE ? (
-                <Link href="/login" className="block text-center w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-medium hover:bg-zinc-200 transition">
+                <Link className="block text-center w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-medium hover:bg-zinc-200 transition" href="/login">
                   Upgrade to Team
                 </Link>
               ) : (
@@ -598,9 +598,9 @@ function HomeContent() {
           </div>
           <div className="flex gap-6 text-sm font-medium text-zinc-500">
             <a href="mailto:support@veloceia.com" className="hover:text-black transition">Contact: support@veloceia.com</a>
-            <Link href="/affiliate" className="hover:text-black transition">Affiliate</Link>
-            <Link href="/terms" className="hover:text-black transition">Terms of Service</Link>
-            <Link href="/privacy" className="hover:text-black transition">Privacy Policy</Link>
+            <Link className="hover:text-black transition" href="/affiliate">Affiliate</Link>
+            <Link className="hover:text-black transition" href="/terms">Terms of Service</Link>
+            <Link className="hover:text-black transition" href="/privacy">Privacy Policy</Link>
           </div>
         </div>
         <div className="text-xs text-zinc-400 leading-relaxed border-t border-zinc-100 pt-6">
@@ -616,7 +616,7 @@ function HomeContent() {
 export default function Home() {
   return (
     <Suspense fallback={<div className="flex h-screen items-center justify-center bg-white"><div className="animate-pulse text-gray-400">Loading...</div></div>}>
-      <HomeContent />
+      <HomeContent/>
     </Suspense>
   )
 }
