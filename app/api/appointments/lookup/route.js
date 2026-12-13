@@ -1,14 +1,19 @@
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { normalizeUsPhone } from '@/lib/phone'
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { normalizeBookingCode, extractBookingCode, codesMatch } from '@/lib/booking-code'
 
 export const dynamic = 'force-dynamic'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+function tooMany(rl, message) {
+  return Response.json({ error: message }, { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } })
+}
+
 export async function POST(req) {
   try {
-    const { stylistId, phone } = await req.json()
+    const { stylistId, phone, bookingCode } = await req.json()
     if (!UUID_RE.test(String(stylistId || ''))) {
       return Response.json({ error: 'Invalid salon link.' }, { status: 400 })
     }
@@ -18,25 +23,41 @@ export async function POST(req) {
       return Response.json({ error: 'Please enter a valid US phone number.' }, { status: 400 })
     }
 
-    const ip = getClientIp(req)
-    const rl = await checkRateLimit({ key: `lookup:${ip}:${stylistId}`, max: 8, windowMs: 60_000 })
-    if (!rl.allowed) {
-      return Response.json(
-        { error: 'Too many lookup attempts. Please wait a minute and try again.' },
-        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
-      )
+    const inputCode = normalizeBookingCode(bookingCode)
+    if (!/^[A-Z0-9]{4,10}$/.test(inputCode)) {
+      return Response.json({ error: 'Please enter your booking code.' }, { status: 400 })
     }
+
+    // Two limits: per visitor, and per phone number so that guessing codes for
+    // one victim cannot be spread across many IP addresses.
+    const ip = getClientIp(req)
+    const byIp = await checkRateLimit({ key: `lookup:ip:${ip}:${stylistId}`, max: 8, windowMs: 60_000 })
+    if (!byIp.allowed) return tooMany(byIp, 'Too many lookup attempts. Please wait a minute and try again.')
+    const byPhone = await checkRateLimit({ key: `lookup:phone:${stylistId}:${normalized}`, max: 10, windowMs: 60_000 })
+    if (!byPhone.allowed) return tooMany(byPhone, 'Too many lookup attempts. Please wait a minute and try again.')
 
     const supabaseAdmin = getSupabaseAdmin()
     const { data: requests, error } = await supabaseAdmin
       .from('appointment_requests')
-      .select('id, service_type, requested_start, requested_end, status')
+      .select('*')
       .eq('stylist_id', stylistId)
       .eq('phone_number', normalized)
       .in('status', ['pending', 'confirmed'])
       .order('requested_start', { ascending: true })
 
     if (error) throw error
+
+    // Phone alone is not enough: only rows whose booking code matches come back,
+    // and only the fields the customer needs (never notes or the code itself).
+    const appointments = (requests || [])
+      .filter((row) => codesMatch(extractBookingCode(row), inputCode))
+      .map((row) => ({
+        id: row.id,
+        service_type: row.service_type,
+        requested_start: row.requested_start,
+        requested_end: row.requested_end,
+        status: row.status,
+      }))
 
     const { data: biz } = await supabaseAdmin
       .from('business_settings')
@@ -45,7 +66,7 @@ export async function POST(req) {
       .maybeSingle()
 
     return Response.json({
-      appointments: requests || [],
+      appointments,
       salon: {
         name: biz?.business_name || 'Salon',
         phone: biz?.contact_phone || '',
