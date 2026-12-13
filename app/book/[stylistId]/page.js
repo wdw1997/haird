@@ -248,12 +248,16 @@ function ManageBookingModal({ stylistId, biz }) {
       setErrMsg('Please enter a valid US phone number.')
       return
     }
+    if (!bookingCode.trim()) {
+      setErrMsg('Please enter your booking code.')
+      return
+    }
     setLoading(true)
     try {
       const res = await fetch('/api/appointments/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stylistId, phone }),
+        body: JSON.stringify({ stylistId, phone, bookingCode: bookingCode.trim().toUpperCase() }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -329,7 +333,7 @@ function ManageBookingModal({ stylistId, biz }) {
             </div>
 
             <p style={{ fontSize: 13, color: '#666', marginTop: 0, marginBottom: 12 }}>
-              Enter your phone number to view your booking, and enter your booking code to cancel online.
+              Enter your phone number and booking code to view or cancel your booking.
             </p>
 
             <form onSubmit={handleLookup} style={{ display: 'flex', gap: 8 }}>
@@ -356,7 +360,7 @@ function ManageBookingModal({ stylistId, biz }) {
               <input
                 type="text"
                 maxLength={10}
-                placeholder="Booking code (e.g. 8F3K2P) — required to cancel"
+                placeholder="Booking code (e.g. 8F3K2P)"
                 value={bookingCode}
                 onChange={(e) => setBookingCode(e.target.value.toUpperCase())}
                 style={{ ...inputStyle, fontSize: 14, letterSpacing: 1 }}
@@ -364,14 +368,14 @@ function ManageBookingModal({ stylistId, biz }) {
             </div>
 
             <p style={{ fontSize: 12, color: '#666', marginTop: 8, marginBottom: 0, lineHeight: 1.5 }}>
-              Forgot your booking code? You can still view your booking time above, or contact{' '}
+              Forgot your booking code? Please contact{' '}
               <strong>{salonInfo?.name || biz?.business_name || 'the salon'}</strong>
               {salonPhone ? (
                 <>
                   {' '}at <a href={`tel:${salonDial}`} style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>{salonPhone}</a>
                 </>
               ) : null}{' '}
-              to cancel.
+              for help.
             </p>
 
             {errMsg && <p style={{ color: '#d93025', fontSize: 13, marginTop: 10, marginBottom: 0 }}>{errMsg}</p>}
@@ -379,7 +383,7 @@ function ManageBookingModal({ stylistId, biz }) {
 
             {bookings && bookings.length === 0 && (
               <p style={{ fontSize: 13, color: '#666', textAlign: 'center', padding: '18px 0 6px' }}>
-                No upcoming pending or confirmed bookings found for this number.
+                No upcoming pending or confirmed bookings found for this number and booking code.
               </p>
             )}
 
