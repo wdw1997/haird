@@ -100,7 +100,7 @@ function HomeContent() {
 
   const handleCalendarButtonClick = () => {
     if (isCalendarConnected) {
-      router.push('/settings')
+      window.open('https://calendar.google.com/calendar/', '_blank', 'noopener,noreferrer')
     } else {
       handleConnectGoogle()
     }
@@ -620,3 +620,4 @@ export default function Home() {
     </Suspense>
   )
 }
+```[cite: 1]
