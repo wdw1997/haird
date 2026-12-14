@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { createCalendarEvent, getAvailabilitySlots, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
+import { createRequestWithinCapacity } from '@/lib/booking-capacity'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,7 +53,7 @@ export async function POST(req) {
 
   const { data: biz } = await supabaseAdmin
     .from('business_settings')
-    .select('timezone, max_concurrent_bookings')
+    .select('timezone, max_concurrent_bookings, services')
     .eq('stylist_id', stylist.id)
     .maybeSingle()
   const timeZone = biz?.timezone || 'America/New_York'
@@ -82,56 +83,49 @@ export async function POST(req) {
     }
   }
 
+  let clientId = null
+  if (normalizedPhone) {
+    const { data: existing } = await supabaseAdmin.from('clients').select('id, name')
+      .eq('stylist_id', stylist.id).eq('phone_number', normalizedPhone).maybeSingle()
+    if (existing) clientId = existing.id
+    else {
+      const { data: created } = await supabaseAdmin.from('clients')
+        .insert({ stylist_id: stylist.id, phone_number: normalizedPhone, name: clientName || null, channel: 'phone' })
+        .select('id').single()
+      clientId = created?.id || null
+    }
+  }
+
+  let reservation
   try {
-    await createCalendarEvent(stylist.id, {
+    reservation = await createRequestWithinCapacity(supabaseAdmin, {
+      stylist_id: stylist.id, client_id: clientId, phone_number: normalizedPhone || '',
+      service_type: service || null,
+      notes: [clientName && `Client: ${clientName}`, notes].filter(Boolean).join('\n') || null,
+      status: 'confirmed', requested_start: startISO, requested_end: endISO,
+      source: 'phone', sms_consent: false,
+    })
+  } catch (err) {
+    if (err.code === 'BOOKING_CAPACITY_REACHED') return Response.json({ error: err.message, hasConflict: true }, { status: 409 })
+    return Response.json({ error: err.message || 'Could not verify booking capacity.' }, { status: 500 })
+  }
+
+  try {
+    const createdEvent = await createCalendarEvent(stylist.id, {
       summary: `Appointment: ${service || 'Service'} - ${clientName || 'Client'}`,
       description: [normalizedPhone && `Customer phone: ${normalizedPhone}`, notes && `Notes: ${notes}`, 'Added manually'].filter(Boolean).join('\n'),
       startISO, endISO, timeZone,
     })
+    if (createdEvent?.id && reservation?.id) await supabaseAdmin.from('appointment_requests').update({ google_event_id: createdEvent.id }).eq('id', reservation.id)
   } catch (err) {
     console.error('Manual appointment: calendar write failed:', err)
+    if (reservation?.id) await supabaseAdmin.from('appointment_requests').update({ status: 'cancelled' }).eq('id', reservation.id)
     const message = err?.response?.data?.error === 'invalid_grant'
       ? 'Google Calendar access expired — please reconnect it in Settings.'
       : "Couldn't add the appointment. Please try again."
     return Response.json({ error: message }, { status: 500 })
   }
 
-  let clientId = null
-  try {
-    if (normalizedPhone) {
-      const { data: existing } = await supabaseAdmin
-        .from('clients').select('id, name').eq('stylist_id', stylist.id).eq('phone_number', normalizedPhone).maybeSingle()
-      if (existing) {
-        clientId = existing.id
-        if (!existing.name && clientName) {
-          await supabaseAdmin.from('clients').update({ name: clientName }).eq('id', existing.id)
-        }
-      } else {
-        const base = { stylist_id: stylist.id, phone_number: normalizedPhone, name: clientName || null }
-        let { data: created, error: insertError } = await supabaseAdmin
-          .from('clients').insert({ ...base, channel: 'phone' }).select('id').single()
-        if (insertError) {
-          ;({ data: created } = await supabaseAdmin.from('clients').insert(base).select('id').single())
-        }
-        clientId = created?.id || null
-      }
-    }
-
-    await supabaseAdmin.from('appointment_requests').insert({
-      stylist_id: stylist.id,
-      client_id: clientId,
-      phone_number: normalizedPhone || '',
-      service_type: service || null,
-      notes: [clientName && `Client: ${clientName}`, notes].filter(Boolean).join('\n') || null,
-      status: 'confirmed',
-      requested_start: startISO,
-      requested_end: endISO,
-      source: 'phone',
-      sms_consent: false,
-    })
-  } catch (err) {
-    console.error('Manual appointment: record-keeping failed (calendar entry was created):', err)
-  }
 
   return Response.json({ success: true, savedClient: !!clientId })
 }
