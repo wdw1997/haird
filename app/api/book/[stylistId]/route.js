@@ -13,7 +13,6 @@ function escapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-// GET /api/book/:stylistId -> public info the booking page needs.
 export async function GET(_req, { params }) {
   const { stylistId } = await params
   if (!UUID_RE.test(String(stylistId))) {
@@ -32,15 +31,19 @@ export async function GET(_req, { params }) {
     business_name: biz?.business_name || stylist.name || '',
     address: biz?.address || '',
     contact_phone: biz?.contact_phone || '',
+    business_hours: biz?.business_hours?.text || '',
     services: Array.isArray(biz?.services)
-      ? biz.services.map(s => (typeof s === 'string' ? s : { name: s?.name }))
+      ? biz.services.map(s =>
+          typeof s === 'string'
+            ? { name: s, price: null, duration_min: 60 }
+            : { name: s?.name || '', price: s?.price ?? null, duration_min: Number(s?.duration_min) || 60 }
+        )
       : [],
     chat_enabled: isWebChatEnabled(stylist),
     can_text: !!smsEnabledFor(stylist),
   })
 }
 
-// POST /api/book/:stylistId -> the "Quick form" request.
 export async function POST(req, { params }) {
   const { stylistId } = await params
   if (!UUID_RE.test(String(stylistId))) {
@@ -55,7 +58,7 @@ export async function POST(req, { params }) {
   }
 
   const name = String(body.name || '').trim().slice(0, 100)
-  const service = String(body.service || '').trim().slice(0, 100)
+  const service = String(body.service || '').trim().slice(0, 120)
   const message = String(body.message || '').trim().slice(0, 1000)
   const date = String(body.date || '').trim()
   const time = String(body.time || '').trim()
@@ -113,7 +116,9 @@ export async function POST(req, { params }) {
     bookingCode = extractBookingCode(dup) || generateBookingCode()
   } else {
     bookingCode = generateBookingCode()
-    const baseNote = message ? `Requested via form: ${date} ${time}. ${message}` : `Requested via form: ${date} ${time}`
+    const baseNote = message
+      ? `Requested via form: ${date} ${time} (${duration}m). ${message}`
+      : `Requested via form: ${date} ${time} (${duration}m)`
     const noteWithCode = withBookingCode(baseNote, bookingCode)
 
     const { error: insertError } = await supabaseAdmin.from('appointment_requests').insert({
@@ -141,7 +146,7 @@ export async function POST(req, { params }) {
           html: `<p>You have a new request from your booking page.</p>
             <p><strong>Name:</strong> ${escapeHtml(name || 'Not provided')}<br/>
             <strong>Phone:</strong> ${escapeHtml(phone)}<br/>
-            <strong>Service:</strong> ${escapeHtml(service || 'Not specified')}<br/>
+            <strong>Service:</strong> ${escapeHtml(service || 'Not specified')} (${escapeHtml(duration)} min)<br/>
             <strong>Booking code:</strong> ${escapeHtml(bookingCode)}<br/>
             <strong>Requested time:</strong> ${escapeHtml(date)} ${escapeHtml(time)} (${escapeHtml(timeZone)})<br/>
             <strong>Note:</strong> ${escapeHtml(message || '—')}</p>
