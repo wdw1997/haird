@@ -22,7 +22,7 @@ function escapeHtml(v) {
   }[c]))
 }
 
-export async function GET(_req, { params }) {
+export async function GET(req, { params }) {
   const { stylistId } = await params
 
   if (!UUID_RE.test(String(stylistId))) {
@@ -47,11 +47,61 @@ export async function GET(_req, { params }) {
     .eq('stylist_id', stylistId)
     .maybeSingle()
 
+  const url = new URL(req.url)
+  const checkDate = String(url.searchParams.get('date') || '').trim()
+  const checkDuration = Math.min(Math.max(Number(url.searchParams.get('duration')) || 60, 15), 600)
+  const timeZone = biz?.timezone || 'America/New_York'
+  const maxConcurrent = Math.max(1, Number(biz?.max_concurrent_bookings) || 1)
+
+  let fullTimes = []
+  if (/^\d{4}-\d{2}-\d{2}$/.test(checkDate)) {
+    try {
+      const dayStartISO = zonedTimeToUtcISO(checkDate, '00:00', timeZone)
+      const dayEndISO = new Date(new Date(dayStartISO).getTime() + 36 * 60 * 60 * 1000).toISOString()
+
+      const { data: reqRows } = await supabaseAdmin
+        .from('appointment_requests')
+        .select('requested_start, requested_end')
+        .eq('stylist_id', stylistId)
+        .in('status', ['pending', 'confirmed'])
+        .lt('requested_start', dayEndISO)
+        .gt('requested_end', dayStartISO)
+
+      const dbIntervals = (reqRows || []).map(r => ({
+        start: r.requested_start,
+        end: r.requested_end,
+      }))
+
+      let calIntervals = null
+      if (stylist.google_cal_refresh_token_encrypted) {
+        calIntervals = await getAvailabilitySlots(stylistId, dayStartISO, dayEndISO, maxConcurrent, timeZone)
+      }
+
+      const pad = (n) => String(n).padStart(2, '0')
+      for (let mins = 8 * 60; mins <= 20 * 60; mins += 30) {
+        const hh = pad(Math.floor(mins / 60))
+        const mm = pad(mins % 60)
+        const timeStr = `${hh}:${mm}`
+        const slotStartISO = zonedTimeToUtcISO(checkDate, timeStr, timeZone)
+        const slotEndISO = new Date(new Date(slotStartISO).getTime() + checkDuration * 60000).toISOString()
+
+        const dbFull = !isSlotFree(dbIntervals, slotStartISO, slotEndISO, maxConcurrent)
+        const calFull = calIntervals !== null && !isSlotFree(calIntervals, slotStartISO, slotEndISO, maxConcurrent)
+        if (dbFull || calFull) {
+          fullTimes.push(timeStr)
+        }
+      }
+    } catch (err) {
+      console.error('Failed to compute slot availability:', err)
+    }
+  }
+
   return Response.json({
     business_name: biz?.business_name || stylist.name || '',
     address: biz?.address || '',
     contact_phone: biz?.contact_phone || '',
     business_hours: biz?.business_hours?.text || '',
+    max_concurrent_bookings: maxConcurrent,
 
     services: Array.isArray(biz?.services)
       ? biz.services.map(s =>
@@ -65,11 +115,11 @@ export async function GET(_req, { params }) {
                 name: s?.name || '',
                 price: s?.price ?? null,
                 duration_min: Number(s?.duration_min) || 60,
-                max_concurrent: s?.max_concurrent ?? null
               }
         )
       : [],
 
+    full_times: fullTimes,
     chat_enabled: isWebChatEnabled(stylist),
     can_text: !!smsEnabledFor(stylist),
   })
