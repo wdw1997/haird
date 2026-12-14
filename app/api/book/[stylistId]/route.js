@@ -1,10 +1,11 @@
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
-import { zonedTimeToUtcISO } from '@/lib/google-calendar'
+import { zonedTimeToUtcISO, getAvailabilitySlots, isSlotFree } from '@/lib/google-calendar'
 import { smsEnabledFor } from '@/lib/send-sms'
 import { sendEmail } from '@/lib/resend-client'
 import { generateBookingCode, extractBookingCode, withBookingCode } from '@/lib/booking-code'
+import { createRequestWithinCapacity } from '@/lib/booking-capacity'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +37,7 @@ export async function GET(_req, { params }) {
       ? biz.services.map(s =>
           typeof s === 'string'
             ? { name: s, price: null, duration_min: 60 }
-            : { name: s?.name || '', price: s?.price ?? null, duration_min: Number(s?.duration_min) || 60 }
+            : { name: s?.name || '', price: s?.price ?? null, duration_min: Number(s?.duration_min) || 60, max_concurrent: s?.max_concurrent ?? null }
         )
       : [],
     chat_enabled: isWebChatEnabled(stylist),
@@ -93,6 +94,24 @@ export async function POST(req, { params }) {
     return Response.json({ error: 'Please choose a time in the future.' }, { status: 400 })
   }
 
+  // The quick-booking form uses the same salon-wide limit as AI chat and also
+  // respects busy time already present in the connected Google Calendar.
+  if (stylist.google_cal_refresh_token_encrypted) {
+    const maxConcurrent = Math.max(1, Number(biz?.max_concurrent_bookings) || 1)
+    try {
+      const busy = await getAvailabilitySlots(stylistId, startISO, endISO, maxConcurrent, timeZone)
+      if (busy === null) {
+        return Response.json({ error: 'We could not verify the salon calendar right now. Please try again shortly.' }, { status: 503 })
+      }
+      if (!isSlotFree(busy, startISO, endISO, maxConcurrent)) {
+        return Response.json({ error: 'This time has reached the salon's simultaneous booking limit. Please choose another time.', hasConflict: true }, { status: 409 })
+      }
+    } catch (calendarError) {
+      console.error('Booking form calendar availability check failed:', calendarError)
+      return Response.json({ error: 'We could not verify the salon calendar right now. Please try again shortly.' }, { status: 503 })
+    }
+  }
+
   let clientId = null
   const { data: existing } = await supabaseAdmin
     .from('clients').select('id').eq('phone_number', phone).eq('stylist_id', stylistId).maybeSingle()
@@ -121,21 +140,18 @@ export async function POST(req, { params }) {
       : `Requested via form: ${date} ${time} (${duration}m)`
     const noteWithCode = withBookingCode(baseNote, bookingCode)
 
-    const { error: insertError } = await supabaseAdmin.from('appointment_requests').insert({
-      stylist_id: stylistId,
-      client_id: clientId,
-      phone_number: phone,
-      service_type: service || null,
-      requested_start: startISO,
-      requested_end: endISO,
-      notes: noteWithCode,
-      status: 'pending',
-      source: 'form',
-      sms_consent: true,
-    })
-    if (insertError) {
+    try {
+      await createRequestWithinCapacity(supabaseAdmin, {
+        stylist_id: stylistId, client_id: clientId, phone_number: phone,
+        service_type: service || null, requested_start: startISO, requested_end: endISO,
+        notes: noteWithCode, status: 'pending', source: 'form', sms_consent: true,
+      })
+    } catch (insertError) {
+      if (insertError.code === 'BOOKING_CAPACITY_REACHED') {
+        return Response.json({ error: insertError.message, hasConflict: true }, { status: 409 })
+      }
       console.error('Booking form insert failed:', insertError)
-      return Response.json({ error: 'Something went wrong. Please try again.' }, { status: 500 })
+      return Response.json({ error: insertError.message || 'Something went wrong. Please try again.' }, { status: 500 })
     }
 
     if (stylist.email) {
