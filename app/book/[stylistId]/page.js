@@ -64,7 +64,7 @@ function ConsentCheckbox({ biz, checked, onChange }) {
   )
 }
 
-function ContactFields({ biz, contact, setContact }) {
+function ContactFields({ contact, setContact }) {
   return (
     <>
       <label style={{ ...labelStyle, marginTop: 0 }}>Your name</label>
@@ -132,7 +132,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
         <p style={{ fontSize: 13, color: '#666', margin: '0 0 14px' }}>
           Chat to find a time — {biz?.business_name || 'the salon'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
         </p>
-        <ContactFields biz={biz} contact={contact} setContact={setContact} />
+        <ContactFields contact={contact} setContact={setContact} />
         <ConsentCheckbox biz={biz} checked={contact.agreed} onChange={(v) => setContact({ ...contact, agreed: v })} />
         {gateError && <p style={{ color: '#d93025', fontSize: 13, marginTop: 12 }}>{gateError}</p>}
         <button type="submit" style={primaryBtn(false)}>Start chat</button>
@@ -437,10 +437,9 @@ export default function PublicBookingPage() {
   const [notFound, setNotFound] = useState(false)
   const [mode, setMode] = useState('chat') // 'chat' | 'form'
 
-  // shared by both modes
   const [contact, setContact] = useState({ name: '', phone: '', agreed: false })
-  // form-only
   const [form, setForm] = useState({ service: '', message: '', date: '', time: '', duration: 60 })
+  const [selectedServices, setSelectedServices] = useState([])
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [submittedCode, setSubmittedCode] = useState('')
@@ -459,6 +458,25 @@ export default function PublicBookingPage() {
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false))
   }, [stylistId])
+
+  const toggleService = (svc) => {
+    setSelectedServices(prev => {
+      const exists = prev.some(item => item.name === svc.name)
+      const next = exists ? prev.filter(item => item.name !== svc.name) : [...prev, svc]
+
+      if (next.length > 0) {
+        const totalMins = Math.min(
+          600,
+          Math.max(15, next.reduce((sum, item) => sum + (Number(item.duration_min) || 60), 0))
+        )
+        const names = next.map(item => item.name).join(' + ')
+        setForm(f => ({ ...f, service: names, duration: totalMins }))
+      } else {
+        setForm(f => ({ ...f, service: '', duration: 60 }))
+      }
+      return next
+    })
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -558,6 +576,11 @@ export default function PublicBookingPage() {
           )}
         </p>
       )}
+      {biz?.business_hours && (
+        <p style={{ color: '#666', fontSize: 13, marginTop: 6, marginBottom: 0 }}>
+          🕒 {biz.business_hours}
+        </p>
+      )}
 
       {biz?.services?.length > 0 && (
         <div style={{ margin: '16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -588,12 +611,44 @@ export default function PublicBookingPage() {
             <p style={{ fontSize: 13, color: '#666', margin: '0 0 14px' }}>
               Request a time — {biz?.business_name || 'the salon'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
             </p>
-            <ContactFields biz={biz} contact={contact} setContact={setContact} />
+            <ContactFields contact={contact} setContact={setContact} />
 
-            <label style={labelStyle}>What are you looking for?</label>
+            <label style={labelStyle}>What are you looking for? (select one or more)</label>
+            {biz?.services?.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                {biz.services.map((s, i) => {
+                  const svcObj = typeof s === 'string'
+                    ? { name: s, price: null, duration_min: 60 }
+                    : { name: s.name || '', price: s.price ?? null, duration_min: Number(s.duration_min) || 60 }
+                  const active = selectedServices.some(item => item.name === svcObj.name)
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => toggleService(svcObj)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 20,
+                        fontSize: 13,
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                        border: active ? '1px solid #2563eb' : '1px solid #d1d5db',
+                        background: active ? '#eff6ff' : '#fff',
+                        color: active ? '#1d4ed8' : '#374151',
+                      }}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {svcObj.name}
+                      {svcObj.price != null && svcObj.price !== '' ? ` ($${svcObj.price})` : ''}
+                      {svcObj.duration_min ? ` · ${svcObj.duration_min}m` : ''}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             <input
               style={inputStyle}
-              placeholder="e.g. Haircut, Color, Balayage"
+              placeholder="e.g. Haircut + Color"
               value={form.service}
               onChange={(e) => setForm({ ...form, service: e.target.value })}
             />
@@ -609,17 +664,25 @@ export default function PublicBookingPage() {
                 {timeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
+            {biz?.business_hours && (
+              <p style={{ fontSize: 12, color: '#666', margin: '6px 0 0' }}>
+                Opening hours: {biz.business_hours}. Requests outside these hours are subject to owner confirmation.
+              </p>
+            )}
 
-            <label style={labelStyle}>Appointment length</label>
+            <label style={labelStyle}>Estimated appointment length</label>
             <select
               style={inputStyle}
               value={form.duration}
               onChange={(e) => setForm({ ...form, duration: Number(e.target.value) })}
             >
-              <option value={30}>30 minutes</option>
-              <option value={60}>60 minutes</option>
-              <option value={90}>90 minutes</option>
-              <option value={120}>120 minutes</option>
+              {[30, 45, 60, 90, 120, 150, 180, 240, 300].map(mins => (
+                <option key={mins} value={mins}>
+                  {mins >= 60
+                    ? `${Math.floor(mins / 60)} hr${mins >= 120 ? 's' : ''}${mins % 60 ? ` ${mins % 60} min` : ''}`
+                    : `${mins} minutes`}
+                </option>
+              ))}
             </select>
 
             <label style={labelStyle}>Anything else we should know? (optional)</label>
