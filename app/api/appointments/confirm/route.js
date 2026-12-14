@@ -1,17 +1,13 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { createCalendarEvent, getFreeBusy, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
+import { createCalendarEvent, getAvailabilitySlots, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
 import { sendSms } from '@/lib/send-sms'
 import { confirmationText, declineText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
 
-// The SMS provider has approved the appointment-decline sample.
 const SEND_DECLINE_SMS = true
 
-// Texts go out only AFTER the owner acts, so a customer is never told
-// "confirmed" for something that isn't. Skipped (not failed) when the
-// customer never agreed to be texted — e.g. a callback request.
 async function notifyCustomer({ supabaseAdmin, stylist, reqRow, body }) {
   if (!reqRow.sms_consent) return { sent: false, reason: 'no_consent' }
   return sendSms({ supabaseAdmin, stylist, to: reqRow.phone_number, body, clientId: reqRow.client_id })
@@ -38,9 +34,6 @@ export async function POST(req) {
     return Response.json({ error: 'Account not found' }, { status: 404 })
   }
 
-  // manualDate/manualTime/manualDurationMin carry whatever time is showing
-  // in the Settings page's editable fields for this request — either the
-  // customer's original requested time, or a time the owner changed it to.
   const { requestId, action, manualDate, manualTime, manualDurationMin, overrideConflict } = await req.json()
   if (!requestId || !['confirm', 'decline'].includes(action)) {
     return Response.json({ error: 'Invalid parameters' }, { status: 400 })
@@ -52,20 +45,19 @@ export async function POST(req) {
     return Response.json({ error: 'Appointment request not found' }, { status: 404 })
   }
 
-  // Guards against a double click (or two open tabs) booking the same
-  // request twice and texting the customer twice.
   if (reqRow.status && reqRow.status !== 'pending') {
     return Response.json({ error: 'This request has already been handled.' }, { status: 409 })
   }
 
   const { data: biz } = await supabaseAdmin
-    .from('business_settings').select('timezone, business_name, address, contact_phone').eq('stylist_id', stylist.id).maybeSingle()
+    .from('business_settings')
+    .select('timezone, business_name, address, contact_phone, max_concurrent_bookings')
+    .eq('stylist_id', stylist.id)
+    .maybeSingle()
   const timeZone = biz?.timezone || 'America/New_York'
-  const bizName = biz?.business_name || stylist.name || 'Your stylist'
+  const maxConcurrent = Math.max(1, Number(biz?.max_concurrent_bookings) || 1)
 
   if (action === 'decline') {
-    // Atomically move only a pending request to declined. This prevents two
-    // concurrent clicks/tabs from sending the same decline SMS twice.
     const { data: declinedRow, error: declineError } = await supabaseAdmin
       .from('appointment_requests')
       .update({ status: 'declined' })
@@ -109,13 +101,6 @@ export async function POST(req) {
     return Response.json({ success: true, sms })
   }
 
-  // The owner can always adjust the time before confirming — the Settings
-  // page now pre-fills manualDate/manualTime from the customer's requested
-  // time for every pending request, so whatever is sent here (edited or
-  // not) is what actually gets booked. Only fall back to the stored
-  // requested_start/end if the owner's card somehow didn't send one — and
-  // if there's nothing there either (a request that predates the calendar
-  // connection, with no time on file at all), ask for one explicitly.
   let startISO, endISO
   if (manualDate && manualTime) {
     startISO = zonedTimeToUtcISO(manualDate, manualTime, timeZone)
@@ -131,24 +116,19 @@ export async function POST(req) {
     }
   }
 
-  // Check for a real conflict before committing to the calendar. Without
-  // this, two customers can be confirmed into the exact same slot — the
-  // manual-confirm path previously wrote straight to the calendar with no
-  // availability check at all.
   if (!overrideConflict) {
     try {
-      const busy = await getFreeBusy(stylist.id, startISO, endISO)
-      if (!isSlotFree(busy, startISO, endISO)) {
+      const busy = await getAvailabilitySlots(stylist.id, startISO, endISO, maxConcurrent, timeZone)
+      if (!isSlotFree(busy, startISO, endISO, maxConcurrent)) {
         return Response.json({
-          error: 'This time overlaps with an existing appointment on your calendar.',
+          error: maxConcurrent > 1
+            ? `This time has reached your concurrent limit of ${maxConcurrent} appointments.`
+            : 'This time overlaps with an existing appointment on your calendar.',
           hasConflict: true,
         }, { status: 409 })
       }
     } catch (err) {
-      // A failed availability check shouldn't silently block a confirmation —
-      // fall through and let createCalendarEvent below surface a real error
-      // (e.g. auth failure) if the connection itself is the problem.
-      console.error('Free/busy check failed, proceeding without it:', err)
+      console.error('Availability check failed, proceeding without it:', err)
     }
   }
 
@@ -169,8 +149,6 @@ export async function POST(req) {
       })
       .eq('id', requestId)
 
-    // The calendar write already succeeded — a failed text must not turn
-    // this into an error, so the result is just reported back to the owner.
     let customerName = null
     if (reqRow.client_id) {
       const { data: clientRow } = await supabaseAdmin.from('clients').select('name').eq('id', reqRow.client_id).maybeSingle()
