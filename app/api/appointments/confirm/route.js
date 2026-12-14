@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { createCalendarEvent, getAvailabilitySlots, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
 import { sendSms } from '@/lib/send-sms'
+import { checkBookingCapacity } from '@/lib/booking-capacity'
 import { confirmationText, declineText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
@@ -51,7 +52,7 @@ export async function POST(req) {
 
   const { data: biz } = await supabaseAdmin
     .from('business_settings')
-    .select('timezone, business_name, address, contact_phone, max_concurrent_bookings')
+    .select('timezone, business_name, address, contact_phone, max_concurrent_bookings, services')
     .eq('stylist_id', stylist.id)
     .maybeSingle()
   const timeZone = biz?.timezone || 'America/New_York'
@@ -116,6 +117,22 @@ export async function POST(req) {
     }
   }
 
+  // Capacity rules are mandatory and cannot be bypassed by the calendar-conflict override.
+  try {
+    const capacity = await checkBookingCapacity({
+      supabaseAdmin, stylistId: stylist.id, service: reqRow.service_type,
+      startISO, endISO, excludeRequestId: reqRow.id,
+    })
+    if (!capacity.ok) {
+      return Response.json({ error: capacity.reason === 'service_capacity'
+        ? `This service has reached its simultaneous limit of ${capacity.limit}.`
+        : `This time has reached the salon-wide simultaneous limit of ${capacity.limit}.`, hasConflict: true }, { status: 409 })
+    }
+  } catch (err) {
+    console.error('Booking capacity check failed:', err)
+    return Response.json({ error: 'Could not verify booking capacity. Please try again.' }, { status: 503 })
+  }
+
   if (!overrideConflict) {
     try {
       const busy = await getAvailabilitySlots(stylist.id, startISO, endISO, maxConcurrent, timeZone)
@@ -128,7 +145,8 @@ export async function POST(req) {
         }, { status: 409 })
       }
     } catch (err) {
-      console.error('Availability check failed, proceeding without it:', err)
+      console.error('Calendar availability check failed:', err)
+      return Response.json({ error: 'Could not verify Google Calendar availability. Please try again.' }, { status: 503 })
     }
   }
 
