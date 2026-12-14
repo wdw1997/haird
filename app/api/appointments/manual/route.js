@@ -1,16 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { createCalendarEvent, getFreeBusy, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
+import { createCalendarEvent, getAvailabilitySlots, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
 
 export const dynamic = 'force-dynamic'
 
-// For appointments the owner books themselves — a customer who phoned, or
-// walked in. Same safeguards as confirming an online request:
-//   - the time is read in the SALON's time zone (not the browser's),
-//   - an overlap with the calendar is flagged first (the owner may override),
-//   - the customer is saved to the client list when a phone number is given.
-// No text is sent: the owner already agreed the time with them directly, and
-// there is no text-message consent for this customer.
 export async function POST(req) {
   const supabaseAdmin = getSupabaseAdmin()
 
@@ -48,7 +41,6 @@ export async function POST(req) {
 
   if (!date || !time) return Response.json({ error: 'Please choose a date and time.' }, { status: 400 })
 
-  // Phone is optional (a walk-in may not give one), but if it's there it has to look real.
   let normalizedPhone = null
   if (phone) {
     const digits = phone.replace(/[^\d]/g, '')
@@ -59,8 +51,12 @@ export async function POST(req) {
   }
 
   const { data: biz } = await supabaseAdmin
-    .from('business_settings').select('timezone').eq('stylist_id', stylist.id).maybeSingle()
+    .from('business_settings')
+    .select('timezone, max_concurrent_bookings')
+    .eq('stylist_id', stylist.id)
+    .maybeSingle()
   const timeZone = biz?.timezone || 'America/New_York'
+  const maxConcurrent = Math.max(1, Number(biz?.max_concurrent_bookings) || 1)
 
   let startISO, endISO
   try {
@@ -72,17 +68,17 @@ export async function POST(req) {
 
   if (!overrideConflict) {
     try {
-      const busy = await getFreeBusy(stylist.id, startISO, endISO)
-      if (!isSlotFree(busy, startISO, endISO)) {
+      const busy = await getAvailabilitySlots(stylist.id, startISO, endISO, maxConcurrent, timeZone)
+      if (!isSlotFree(busy, startISO, endISO, maxConcurrent)) {
         return Response.json({
-          error: 'This time overlaps with an existing appointment on your calendar.',
+          error: maxConcurrent > 1
+            ? `This time has reached your concurrent limit of ${maxConcurrent} appointments.`
+            : 'This time overlaps with an existing appointment on your calendar.',
           hasConflict: true,
         }, { status: 409 })
       }
     } catch (err) {
-      // Same choice as the confirm flow: a failed availability check doesn't block
-      // the booking — a real connection problem will surface from the calendar write.
-      console.error('Free/busy check failed, proceeding without it:', err)
+      console.error('Availability check failed, proceeding without it:', err)
     }
   }
 
@@ -100,8 +96,6 @@ export async function POST(req) {
     return Response.json({ error: message }, { status: 500 })
   }
 
-  // From here the calendar already has the appointment, so nothing below may
-  // turn this into an error — the record-keeping is best-effort.
   let clientId = null
   try {
     if (normalizedPhone) {
@@ -117,7 +111,6 @@ export async function POST(req) {
         let { data: created, error: insertError } = await supabaseAdmin
           .from('clients').insert({ ...base, channel: 'phone' }).select('id').single()
         if (insertError) {
-          // In case the channel column only accepts known values, retry without it.
           ;({ data: created } = await supabaseAdmin.from('clients').insert(base).select('id').single())
         }
         clientId = created?.id || null
