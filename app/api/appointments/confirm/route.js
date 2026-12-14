@@ -2,14 +2,12 @@ import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { createCalendarEvent, getFreeBusy, isSlotFree, zonedTimeToUtcISO } from '@/lib/google-calendar'
 import { sendSms } from '@/lib/send-sms'
-import { confirmationText } from '@/lib/sms-templates'
-import { stripBookingCode } from '@/lib/booking-code'
+import { confirmationText, declineText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
 
-// Off: the approved registration only covers "appointment confirmed" texts.
-// Turn on only after a decline sample has been approved by the SMS provider.
-const SEND_DECLINE_SMS = false
+// The SMS provider has approved the appointment-decline sample.
+const SEND_DECLINE_SMS = true
 
 // Texts go out only AFTER the owner acts, so a customer is never told
 // "confirmed" for something that isn't. Skipped (not failed) when the
@@ -66,14 +64,47 @@ export async function POST(req) {
   const bizName = biz?.business_name || stylist.name || 'Your stylist'
 
   if (action === 'decline') {
-    await supabaseAdmin.from('appointment_requests').update({ status: 'declined' }).eq('id', requestId)
+    // Atomically move only a pending request to declined. This prevents two
+    // concurrent clicks/tabs from sending the same decline SMS twice.
+    const { data: declinedRow, error: declineError } = await supabaseAdmin
+      .from('appointment_requests')
+      .update({ status: 'declined' })
+      .eq('id', requestId)
+      .eq('stylist_id', stylist.id)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle()
+
+    if (declineError) {
+      console.error('Failed to decline appointment request:', declineError)
+      return Response.json({ error: 'Failed to decline this appointment. Please try again.' }, { status: 500 })
+    }
+    if (!declinedRow) {
+      return Response.json({ error: 'This request has already been handled.' }, { status: 409 })
+    }
+
     let sms = { sent: false, reason: 'disabled' }
     if (SEND_DECLINE_SMS) {
-      const callLine = biz?.contact_phone ? ` Please call ${biz.contact_phone} or send a new request.` : ' Please send a new request for another time.'
-      sms = await notifyCustomer({
-        supabaseAdmin, stylist, reqRow,
-        body: `${bizName}: Sorry, we can't fit in the time you requested.${callLine} Reply STOP to opt out.`,
-      })
+      if (!reqRow.requested_start) {
+        sms = { sent: false, reason: 'missing_time' }
+      } else {
+        let customerName = null
+        if (reqRow.client_id) {
+          const { data: clientRow } = await supabaseAdmin
+            .from('clients').select('name').eq('id', reqRow.client_id).maybeSingle()
+          customerName = clientRow?.name || null
+        }
+        sms = await notifyCustomer({
+          supabaseAdmin,
+          stylist,
+          reqRow,
+          body: declineText({
+            name: customerName,
+            startISO: reqRow.requested_start,
+            timeZone,
+          }),
+        })
+      }
     }
     return Response.json({ success: true, sms })
   }
@@ -124,7 +155,7 @@ export async function POST(req) {
   try {
     const createdEvent = await createCalendarEvent(stylist.id, {
       summary: `Appointment: ${reqRow.service_type || 'Service'}`,
-      description: `Customer phone: ${reqRow.phone_number}\nNotes: ${stripBookingCode(reqRow.notes)}`,
+      description: `Customer phone: ${reqRow.phone_number}\nNotes: ${reqRow.notes || ''}`,
       startISO,
       endISO,
       timeZone,
