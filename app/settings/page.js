@@ -13,10 +13,6 @@ const TIMEZONES = [
   { value: 'Asia/Shanghai', label: 'China (Shanghai)' },
 ]
 
-// Reverse of zonedTimeToUtcISO (lib/google-calendar.js) — turns a stored UTC
-// timestamp back into the date/time strings a <input type="date"/"time">
-// expects, in the business's own timezone, so the owner's edit box starts
-// out showing the customer's actual requested time instead of UTC.
 function utcToZonedParts(iso, timeZone) {
   if (!iso) return { date: '', time: '' }
   const d = new Date(iso)
@@ -29,9 +25,6 @@ function utcToZonedParts(iso, timeZone) {
   return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` }
 }
 
-// Date / time choices for "Manually add appointment". Native date and time
-// inputs show 年/月/日 in a Chinese browser, so these are plain dropdowns with
-// English labels. Values keep the YYYY-MM-DD / HH:mm shape the API expects.
 const pad2 = (n) => String(n).padStart(2, '0')
 function buildDateOptions(days = 120) {
   const out = []
@@ -63,8 +56,6 @@ const TABS = [
   { id: 'tools', label: 'Tools', dot: 'bg-brass' },
 ]
 
-// Shared field styles — one calm vocabulary used everywhere so the page
-// reads as one surface instead of a stack of differently-styled widgets.
 const input = 'w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink placeholder:text-mute/60 outline-none transition focus:border-oxblood focus:ring-2 focus:ring-oxblood/10'
 const label = 'block text-[13px] font-medium text-ink/85 mb-1.5'
 const helper = 'text-[12.5px] text-mute leading-relaxed'
@@ -120,6 +111,7 @@ function SettingsContent() {
     business_name: '', address: '', contact_phone: '',
     business_hours_text: '', services_text: '',
     booking_mode: 'ai_collect_manual_confirm', min_advance_hours: 24,
+    max_concurrent_bookings: 1,
     cancellation_policy: '', available_slots_text: '',
     tone: 'friendly', use_emoji: false,
     timezone: 'America/New_York',
@@ -140,10 +132,6 @@ function SettingsContent() {
   const [apptStatus, setApptStatus] = useState('')
 
   const [pendingRequests, setPendingRequests] = useState([])
-  // Per-request editable date/time/duration. Pre-filled from the customer's
-  // requested_start/end (converted into the business's own timezone) so the
-  // owner can see and change the time before confirming — not just for
-  // requests that came in before the calendar was connected.
   const [manualTimes, setManualTimes] = useState({})
   const [conflicts, setConflicts] = useState({})
 
@@ -167,6 +155,7 @@ function SettingsContent() {
           services_text: '',
           booking_mode: biz.booking_mode || 'ai_collect_manual_confirm',
           min_advance_hours: biz.min_advance_hours || 24,
+          max_concurrent_bookings: Math.max(1, Number(biz.max_concurrent_bookings) || 1),
           cancellation_policy: biz.cancellation_policy || '',
           available_slots_text: biz.available_slots_text || '',
           tone: biz.tone || 'friendly',
@@ -262,6 +251,7 @@ function SettingsContent() {
     }
 
     const cleanHoursText = parseBusinessHours(form.business_hours_text).trim()
+    const cleanMaxConcurrent = Math.min(20, Math.max(1, Math.floor(Number(form.max_concurrent_bookings) || 1)))
 
     const { error } = await supabase.from('business_settings').upsert({
       stylist_id: stylist.id,
@@ -272,6 +262,7 @@ function SettingsContent() {
       services: cleanedServices,
       booking_mode: form.booking_mode,
       min_advance_hours: Number(form.min_advance_hours) || 24,
+      max_concurrent_bookings: cleanMaxConcurrent,
       cancellation_policy: form.cancellation_policy,
       available_slots_text: form.available_slots_text,
       tone: form.tone,
@@ -300,9 +291,6 @@ function SettingsContent() {
     }
   }
 
-  // Appointments the owner books themselves (a customer phoned or walked in).
-  // The server reads the time in the salon's time zone, checks the calendar for
-  // an overlap, and saves the customer to the client list if a phone is given.
   const handleAddAppointment = async (overrideConflict = false) => {
     setApptStatus('Submitting...')
     if (!apptForm.date || !apptForm.time) { setApptStatus('Please choose a date and time.'); return }
@@ -352,18 +340,14 @@ function SettingsContent() {
     })
     const data = await res.json()
     if (data.needsManualTime) {
-      // Reveal the date/time inputs on this card instead of just erroring out.
       setManualTimes(prev => ({ ...prev, [requestId]: prev[requestId] || { date: '', time: '' } }))
       return
     }
     if (data.hasConflict) {
-      // Don't silently double-book — make the owner explicitly choose to
-      // proceed once they've seen the warning.
       setConflicts(prev => ({ ...prev, [requestId]: true }))
       return
     }
     if (data.error) { alert(data.error); return }
-    // The booking itself succeeded; tell the owner if the customer text didn't go out.
     if (data.sms && !data.sms.sent && data.sms.reason !== 'disabled') {
       const phone = pendingRequests.find(r => r.id === requestId)?.phone_number || 'the customer'
       const why = {
@@ -388,10 +372,6 @@ function SettingsContent() {
     return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   }
 
-  // Two requests "overlap" if their [start, end) windows intersect. This
-  // compares the *current* editable values in manualTimes (not the raw
-  // requested_start/end), so if the owner nudges one request's time to
-  // resolve a clash, the warning updates immediately without a round trip.
   const timesOverlap = (a, b) => {
     if (!a?.date || !a?.time || !b?.date || !b?.time) return false
     const aStart = new Date(`${a.date}T${a.time}`).getTime()
@@ -401,9 +381,7 @@ function SettingsContent() {
     return aStart < bEnd && bStart < aEnd
   }
 
-  // For each pending request, how many *other* pending requests currently
-  // clash with it — surfaced before the owner ever clicks Confirm, instead
-  // of only discovering it one click at a time via the calendar conflict check.
+  const maxConcurrentSetting = Math.max(1, Number(form.max_concurrent_bookings) || 1)
   const overlapCounts = {}
   pendingRequests.forEach(r => {
     overlapCounts[r.id] = pendingRequests.filter(
@@ -431,91 +409,95 @@ function SettingsContent() {
           </span>
         </div>
 
-        {/* Pending requests — always visible regardless of tab, this is time-sensitive */}
+        {/* Pending requests */}
         {pendingRequests.length > 0 && (
           <div className="mb-6 rounded-xl border border-oxblood/25 bg-oxblood/5 p-5">
             <h2 className="font-display text-[15px] font-semibold text-oxblood mb-3">
               ⏳ Pending Appointment Requests ({pendingRequests.length})
             </h2>
             <div className="space-y-2">
-              {pendingRequests.map(r => (
-                <div key={r.id} className={`rounded-lg bg-white border p-3.5 text-[13px] ${overlapCounts[r.id] > 0 ? 'border-brass' : 'border-line'}`}>
-                  {overlapCounts[r.id] > 0 && (
-                    <div className="mb-2.5 rounded-md bg-brass/10 border border-brass/30 px-2.5 py-2 text-[12px] text-ink">
-                      ⚠️ Same time as {overlapCounts[r.id]} other pending request{overlapCounts[r.id] > 1 ? 's' : ''} below — you can only confirm one of these for this slot (unless you can genuinely take both at once).
+              {pendingRequests.map(r => {
+                const otherOverlaps = overlapCounts[r.id] || 0
+                const exceedsPendingCapacity = otherOverlaps >= maxConcurrentSetting
+                return (
+                  <div key={r.id} className={`rounded-lg bg-white border p-3.5 text-[13px] ${exceedsPendingCapacity ? 'border-brass' : 'border-line'}`}>
+                    {exceedsPendingCapacity && (
+                      <div className="mb-2.5 rounded-md bg-brass/10 border border-brass/30 px-2.5 py-2 text-[12px] text-ink">
+                        ⚠️ Overlaps with {otherOverlaps} other pending request{otherOverlaps > 1 ? 's' : ''} (current concurrent setting: {maxConcurrentSetting}; approximate check). Confirming more than {maxConcurrentSetting} for the same time may exceed your capacity.
+                      </div>
+                    )}
+                    {r.source === 'callback' && (
+                      <div className="mb-1.5 inline-block rounded-md bg-brass/10 border border-brass/30 px-2 py-0.5 text-[11.5px] font-semibold text-ink">
+                        📞 Callback request — call them, agree a time, then enter it below
+                      </div>
+                    )}
+                    <div className="text-ink"><strong>Phone:</strong> {r.phone_number}</div>
+                    <div className="text-ink"><strong>Service:</strong> {r.service_type || 'Not specified'}</div>
+                    {r.notes && <div className="text-mute mt-1">{r.notes}</div>}
+                    <div className="text-mute mt-1">
+                      Requested: {r.requested_start ? formatEventTime(r.requested_start) : 'No time on file (calendar wasn’t connected yet)'}
                     </div>
-                  )}
-                  {r.source === 'callback' && (
-                    <div className="mb-1.5 inline-block rounded-md bg-brass/10 border border-brass/30 px-2 py-0.5 text-[11.5px] font-semibold text-ink">
-                      📞 Callback request — call them, agree a time, then enter it below
-                    </div>
-                  )}
-                  <div className="text-ink"><strong>Phone:</strong> {r.phone_number}</div>
-                  <div className="text-ink"><strong>Service:</strong> {r.service_type || 'Not specified'}</div>
-                  {r.notes && <div className="text-mute mt-1">{r.notes}</div>}
-                  <div className="text-mute mt-1">
-                    Requested: {r.requested_start ? formatEventTime(r.requested_start) : 'No time on file (calendar wasn’t connected yet)'}
-                  </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <div>
-                      <div className="text-[11px] text-mute mb-1">Date</div>
-                      <input
-                        type="date"
-                        className="w-full rounded-md border border-line px-2 py-1.5 text-[12.5px]"
-                        value={manualTimes[r.id]?.date || ''}
-                        onChange={e => setManualTimes(prev => ({ ...prev, [r.id]: { ...prev[r.id], date: e.target.value } }))}
-                      />
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="text-[11px] text-mute mb-1">Date</div>
+                        <input
+                          type="date"
+                          className="w-full rounded-md border border-line px-2 py-1.5 text-[12.5px]"
+                          value={manualTimes[r.id]?.date || ''}
+                          onChange={e => setManualTimes(prev => ({ ...prev, [r.id]: { ...prev[r.id], date: e.target.value } }))}
+                        />
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-mute mb-1">Time</div>
+                        <input
+                          type="time"
+                          className="w-full rounded-md border border-line px-2 py-1.5 text-[12.5px]"
+                          value={manualTimes[r.id]?.time || ''}
+                          onChange={e => setManualTimes(prev => ({ ...prev, [r.id]: { ...prev[r.id], time: e.target.value } }))}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-mute mb-1">Time</div>
-                      <input
-                        type="time"
+                    <div className="mt-2">
+                      <div className="text-[11px] text-mute mb-1">Duration</div>
+                      <select
                         className="w-full rounded-md border border-line px-2 py-1.5 text-[12.5px]"
-                        value={manualTimes[r.id]?.time || ''}
-                        onChange={e => setManualTimes(prev => ({ ...prev, [r.id]: { ...prev[r.id], time: e.target.value } }))}
-                      />
+                        value={manualTimes[r.id]?.duration || 60}
+                        onChange={e => setManualTimes(prev => ({ ...prev, [r.id]: { ...prev[r.id], duration: Number(e.target.value) } }))}
+                      >
+                        <option value={30}>30 minutes</option>
+                        <option value={60}>60 minutes</option>
+                        <option value={90}>90 minutes</option>
+                        <option value={120}>120 minutes</option>
+                      </select>
                     </div>
-                  </div>
-                  <div className="mt-2">
-                    <div className="text-[11px] text-mute mb-1">Duration</div>
-                    <select
-                      className="w-full rounded-md border border-line px-2 py-1.5 text-[12.5px]"
-                      value={manualTimes[r.id]?.duration || 60}
-                      onChange={e => setManualTimes(prev => ({ ...prev, [r.id]: { ...prev[r.id], duration: Number(e.target.value) } }))}
-                    >
-                      <option value={30}>30 minutes</option>
-                      <option value={60}>60 minutes</option>
-                      <option value={90}>90 minutes</option>
-                      <option value={120}>120 minutes</option>
-                    </select>
-                  </div>
-                  <div className="mt-1.5 text-[11.5px] text-mute">
-                    Choose the final time before confirming. Google Calendar availability will be checked again.
-                  </div>
+                    <div className="mt-1.5 text-[11.5px] text-mute">
+                      Choose the final time before confirming. Google Calendar availability will be checked again.
+                    </div>
 
-                  {conflicts[r.id] && (
-                    <div className="mt-2.5 rounded-md bg-oxblood/10 border border-oxblood/25 px-2.5 py-2 text-[12px] text-oxblood">
-                      ⚠️ This overlaps with an existing appointment on your calendar.
+                    {conflicts[r.id] && (
+                      <div className="mt-2.5 rounded-md bg-oxblood/10 border border-oxblood/25 px-2.5 py-2 text-[12px] text-oxblood">
+                        ⚠️ This overlaps with existing appointments on your calendar (limit: {maxConcurrentSetting}).
+                      </div>
+                    )}
+                    <div className="mt-2.5 flex gap-2">
+                      <button
+                        onClick={() => handleConfirmRequest(r.id, 'confirm', conflicts[r.id])}
+                        disabled={!manualTimes[r.id]?.date || !manualTimes[r.id]?.time}
+                        className={`flex-1 rounded-md py-1.5 text-[12.5px] font-semibold text-white transition disabled:opacity-50 disabled:pointer-events-none ${conflicts[r.id] ? 'bg-oxblood hover:bg-oxblood-dark' : 'bg-sage hover:bg-sage-dark'}`}
+                      >
+                        {conflicts[r.id] ? 'Book anyway' : 'Confirm'}
+                      </button>
+                      <button onClick={() => handleConfirmRequest(r.id, 'decline')} className="flex-1 rounded-md border border-line bg-white py-1.5 text-[12.5px] font-semibold text-ink hover:bg-porcelain transition">Decline</button>
                     </div>
-                  )}
-                  <div className="mt-2.5 flex gap-2">
-                    <button
-                      onClick={() => handleConfirmRequest(r.id, 'confirm', conflicts[r.id])}
-                      disabled={!manualTimes[r.id]?.date || !manualTimes[r.id]?.time}
-                      className={`flex-1 rounded-md py-1.5 text-[12.5px] font-semibold text-white transition disabled:opacity-50 disabled:pointer-events-none ${conflicts[r.id] ? 'bg-oxblood hover:bg-oxblood-dark' : 'bg-sage hover:bg-sage-dark'}`}
-                    >
-                      {conflicts[r.id] ? 'Book anyway' : 'Confirm'}
-                    </button>
-                    <button onClick={() => handleConfirmRequest(r.id, 'decline')} className="flex-1 rounded-md border border-line bg-white py-1.5 text-[12.5px] font-semibold text-ink hover:bg-porcelain transition">Decline</button>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         )}
 
-        {/* Swatch tabs — styled like a colour-swatch binder, echoing the salon's own materials */}
+        {/* Swatch tabs */}
         <div className="rounded-t-2xl bg-ink px-2 pt-2">
           <div className="flex items-end gap-1">
             {TABS.map(tab => {
@@ -535,7 +517,7 @@ function SettingsContent() {
           </div>
         </div>
 
-        {/* Content card — reads as a continuation of the active tab */}
+        {/* Content card */}
         <div className="rounded-b-2xl rounded-tr-2xl border border-line bg-porcelain p-5 md:p-7">
 
           {activeTab === 'details' && (
@@ -714,6 +696,20 @@ function SettingsContent() {
                     <option value="ai_collect_manual_confirm">AI collects request, owner confirms manually</option>
                     <option value="ai_auto_confirm">AI confirms bookings automatically</option>
                   </select>
+                </div>
+                <div>
+                  <label className={label}>Max concurrent appointments</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="20"
+                    className={input}
+                    value={form.max_concurrent_bookings}
+                    onChange={e => setForm({ ...form, max_concurrent_bookings: e.target.value })}
+                  />
+                  <p className={`${helper} mt-1`}>
+                    How many overlapping appointments can be booked at the same time (1 for solo/single-chair, 2+ for multiple chairs or stylists).
+                  </p>
                 </div>
                 <div>
                   <label className={label}>Minimum advance booking (hours)</label>
