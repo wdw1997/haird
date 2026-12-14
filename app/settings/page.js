@@ -247,7 +247,7 @@ function SettingsContent() {
         name,
         price: Math.round(priceNum * 100) / 100,
         duration_min: durationMin,
-        max_concurrent: s.max_concurrent === '' || s.max_concurrent == null ? null : Math.min(20, Math.max(1, Math.floor(Number(s.max_concurrent) || 1))),
+        max_concurrent: null,
       })
     }
 
@@ -555,10 +555,10 @@ function SettingsContent() {
               <div className="border-t border-line pt-6">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h3 className={sectionTitle}>Services &amp; pricing</h3>
-                  <span className={helper}>Price ($), duration &amp; simultaneous limit</span>
+                  <span className={helper}>Price ($) &amp; duration</span>
                 </div>
                 <p className={`${helper} mb-3`}>
-                  Pick a quick service or add your own. Set a same-time limit for each service, or leave it blank to use the salon-wide limit. Same and different services may run at the same time, subject to both limits.
+                  Pick a quick service or add your own with its price and duration. Overall salon capacity is controlled under Booking rules below.
                 </p>
 
                 <div className="flex flex-wrap gap-2 mb-3">
@@ -598,7 +598,7 @@ function SettingsContent() {
 
                 <div className="space-y-2.5">
                   {services.map((s, i) => (
-                    <div key={i} className="grid grid-cols-1 sm:grid-cols-[minmax(130px,1fr)_82px_100px_92px_auto] gap-2 items-center">
+                    <div key={i} className="grid grid-cols-1 sm:grid-cols-[minmax(140px,1fr)_96px_112px_auto] gap-2 items-center">
                       <input
                         ref={el => {
                           if (el && focusServiceIdx === i) {
@@ -668,17 +668,6 @@ function SettingsContent() {
                           </button>
                         </div>
                       )}
-                      <input
-                        className={input}
-                        type="number"
-                        min="1"
-                        max="20"
-                        placeholder="Same-time max"
-                        aria-label={`Maximum simultaneous ${s.name || 'service'} appointments`}
-                        title="Maximum simultaneous appointments for this service; leave blank to use the salon-wide limit"
-                        value={s.max_concurrent ?? ''}
-                        onChange={e => updateService(i, { max_concurrent: e.target.value })}
-                      />
                       <button
                         type="button"
                         onClick={() => removeService(i)}
@@ -710,7 +699,7 @@ function SettingsContent() {
                   </select>
                 </div>
                 <div>
-                  <label className={label}>Max concurrent appointments</label>
+                  <label className={label}>Customers served at the same time</label>
                   <input
                     type="number"
                     min="1"
@@ -720,7 +709,7 @@ function SettingsContent() {
                     onChange={e => setForm({ ...form, max_concurrent_bookings: e.target.value })}
                   />
                   <p className={`${helper} mt-1`}>
-                    Maximum customers across the whole salon at the same time. Same and different services may run together. This is the hard overall limit; each service can also have its own lower limit above.
+                    Total guests your salon can serve in overlapping time slots (default 1). For example, enter 2 or 3 if you have multiple stylists, or 2 if one stylist can overlap a cut while another client&apos;s color processes.
                   </p>
                 </div>
                 <div>
