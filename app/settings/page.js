@@ -87,7 +87,7 @@ function parseBusinessHours(raw) {
 
 function normalizeServicesForForm(rawServices) {
   if (!Array.isArray(rawServices) || rawServices.length === 0) {
-    return [{ name: '', price: '', duration_min: 60 }]
+    return [{ name: '', price: '', duration_min: 60, max_concurrent: '' }]
   }
   return rawServices.map((s) => {
     const rawName = typeof s?.name === 'string' ? s.name.trim() : ''
@@ -99,7 +99,7 @@ function normalizeServicesForForm(rawServices) {
         : String(rawPrice)
     const durNum = Number(s?.duration_min)
     const cleanDur = Number.isFinite(durNum) && durNum > 0 ? durNum : 60
-    return { name: cleanName, price: cleanPrice, duration_min: cleanDur }
+    return { name: cleanName, price: cleanPrice, duration_min: cleanDur, max_concurrent: s?.max_concurrent == null ? '' : String(s.max_concurrent) }
   })
 }
 
@@ -116,7 +116,7 @@ function SettingsContent() {
     tone: 'friendly', use_emoji: false,
     timezone: 'America/New_York',
   })
-  const [services, setServices] = useState([{ name: '', price: '', duration_min: 60 }])
+  const [services, setServices] = useState([{ name: '', price: '', duration_min: 60, max_concurrent: '' }])
   const [focusServiceIdx, setFocusServiceIdx] = useState(null)
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [status, setStatus] = useState('')
@@ -205,16 +205,16 @@ function SettingsContent() {
     setServices(prev => {
       if (prev.length === 1 && !prev[0].name.trim() && String(prev[0].price).trim() === '') {
         if (!name) setFocusServiceIdx(0)
-        return [{ name, price: '', duration_min: 60 }]
+        return [{ name, price: '', duration_min: 60, max_concurrent: '' }]
       }
       if (!name) setFocusServiceIdx(prev.length)
-      return [...prev, { name, price: '', duration_min: 60 }]
+      return [...prev, { name, price: '', duration_min: 60, max_concurrent: '' }]
     })
   }
 
   const removeService = (index) => {
     setServices(prev =>
-      prev.length === 1 ? [{ name: '', price: '', duration_min: 60 }] : prev.filter((_, idx) => idx !== index)
+      prev.length === 1 ? [{ name: '', price: '', duration_min: 60, max_concurrent: '' }] : prev.filter((_, idx) => idx !== index)
     )
   }
 
@@ -247,6 +247,7 @@ function SettingsContent() {
         name,
         price: Math.round(priceNum * 100) / 100,
         duration_min: durationMin,
+        max_concurrent: s.max_concurrent === '' || s.max_concurrent == null ? null : Math.min(20, Math.max(1, Math.floor(Number(s.max_concurrent) || 1))),
       })
     }
 
@@ -554,10 +555,10 @@ function SettingsContent() {
               <div className="border-t border-line pt-6">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h3 className={sectionTitle}>Services &amp; pricing</h3>
-                  <span className={helper}>Price ($) &amp; duration</span>
+                  <span className={helper}>Price ($), duration &amp; simultaneous limit</span>
                 </div>
                 <p className={`${helper} mb-3`}>
-                  Pick a quick service or add your own. AI uses this to quote prices and estimate appointment length.
+                  Pick a quick service or add your own. Set a same-time limit for each service, or leave it blank to use the salon-wide limit. Same and different services may run at the same time, subject to both limits.
                 </p>
 
                 <div className="flex flex-wrap gap-2 mb-3">
@@ -597,7 +598,7 @@ function SettingsContent() {
 
                 <div className="space-y-2.5">
                   {services.map((s, i) => (
-                    <div key={i} className="grid grid-cols-[1fr_92px_108px_auto] gap-2 items-center">
+                    <div key={i} className="grid grid-cols-1 sm:grid-cols-[minmax(130px,1fr)_82px_100px_92px_auto] gap-2 items-center">
                       <input
                         ref={el => {
                           if (el && focusServiceIdx === i) {
@@ -667,6 +668,17 @@ function SettingsContent() {
                           </button>
                         </div>
                       )}
+                      <input
+                        className={input}
+                        type="number"
+                        min="1"
+                        max="20"
+                        placeholder="Same-time max"
+                        aria-label={`Maximum simultaneous ${s.name || 'service'} appointments`}
+                        title="Maximum simultaneous appointments for this service; leave blank to use the salon-wide limit"
+                        value={s.max_concurrent ?? ''}
+                        onChange={e => updateService(i, { max_concurrent: e.target.value })}
+                      />
                       <button
                         type="button"
                         onClick={() => removeService(i)}
@@ -708,7 +720,7 @@ function SettingsContent() {
                     onChange={e => setForm({ ...form, max_concurrent_bookings: e.target.value })}
                   />
                   <p className={`${helper} mt-1`}>
-                    How many overlapping appointments can be booked at the same time (1 for solo/single-chair, 2+ for multiple chairs or stylists).
+                    Maximum customers across the whole salon at the same time. Same and different services may run together. This is the hard overall limit; each service can also have its own lower limit above.
                   </p>
                 </div>
                 <div>
