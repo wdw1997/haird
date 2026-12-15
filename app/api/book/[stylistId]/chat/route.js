@@ -153,9 +153,9 @@ export async function POST(req, { params }) {
     return Response.json({ error: 'chat_unavailable', message: 'This chat has reached its limit for now — please use the booking form or call us.' }, { status: 403 })
   }
 
-  let reply, booking
+  let reply, booking, bookingCreated, bookingConfirmed
   try {
-    ;({ reply, booking } = await generateAssistantReply({
+    ;({ reply, booking, bookingCreated, bookingConfirmed } = await generateAssistantReply({
       supabaseAdmin, stylist, biz, channel: CHANNEL, contactId: historyKey, body: message,
       client: null, isNewClient: true, matchedClientId,
       historyKey, customerPhone: normalizedPhone, customerName: name || null, smsConsent: true,
@@ -170,5 +170,5 @@ export async function POST(req, { params }) {
     stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: reply,
   })
 
-  return Response.json({ reply, requested: !!booking })
+  return Response.json({ reply, requested: !!bookingCreated, confirmed: !!bookingConfirmed })
 }
