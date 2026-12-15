@@ -4,6 +4,7 @@ import { createCalendarEvent, getAvailabilitySlots, isSlotFree, zonedTimeToUtcIS
 import { sendSms } from '@/lib/send-sms'
 import { checkBookingCapacity } from '@/lib/booking-capacity'
 import { confirmationText, declineText } from '@/lib/sms-templates'
+import { stripBookingCode } from '@/lib/booking-code'
 
 export const dynamic = 'force-dynamic'
 
@@ -153,7 +154,7 @@ export async function POST(req) {
   try {
     const createdEvent = await createCalendarEvent(stylist.id, {
       summary: `Appointment: ${reqRow.service_type || 'Service'}`,
-      description: `Customer phone: ${reqRow.phone_number}\nNotes: ${reqRow.notes || ''}`,
+      description: `Customer phone: ${reqRow.phone_number}\nNotes: ${stripBookingCode(reqRow.notes)}`,
       startISO,
       endISO,
       timeZone,
