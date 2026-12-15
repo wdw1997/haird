@@ -132,6 +132,8 @@ function SettingsContent() {
   const [apptStatus, setApptStatus] = useState('')
 
   const [pendingRequests, setPendingRequests] = useState([])
+  const [upcoming, setUpcoming] = useState([])
+  const [cancellingId, setCancellingId] = useState(null)
   const [manualTimes, setManualTimes] = useState({})
   const [conflicts, setConflicts] = useState({})
 
@@ -170,6 +172,7 @@ function SettingsContent() {
         .from('appointment_requests').select('*').eq('stylist_id', stylist.id).eq('status', 'pending')
         .order('created_at', { ascending: false })
       setPendingRequests(requests || [])
+      loadUpcoming()
 
       const tz = biz?.timezone || 'America/New_York'
       const initialManual = {}
@@ -323,6 +326,62 @@ function SettingsContent() {
     }
   }
 
+  // Confirmed bookings that are still ahead (with a flag for events the owner
+  // deleted straight in Google Calendar).
+  const loadUpcoming = async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const res = await fetch('/api/appointments/upcoming', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const data = await res.json()
+      if (res.ok) setUpcoming(data.bookings || [])
+    } catch (err) {
+      console.error('Could not load upcoming bookings:', err)
+    }
+  }
+
+  const handleCancelBooking = async (booking) => {
+    const who = booking.customer_name || booking.phone_number
+    const willText = booking.sms_consent
+    const question = willText
+      ? `Cancel ${who}'s booking and send them a text message?`
+      : `Cancel ${who}'s booking? They did not agree to text messages, so you will need to tell them yourself.`
+    if (!window.confirm(question)) return
+
+    setCancellingId(booking.id)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const res = await fetch('/api/appointments/cancel-by-owner', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: booking.id, notifyCustomer: true }),
+      })
+      const data = await res.json()
+      if (!res.ok) { alert(data.error || 'Could not cancel this booking.'); return }
+
+      const notes = []
+      if (data.calendar === 'failed') notes.push('the Google Calendar event could not be removed, so please delete it there yourself')
+      if (data.sms && !data.sms.sent && data.sms.reason !== 'skipped') {
+        notes.push({
+          no_consent: `${who} didn't agree to text messages, so no text was sent — please tell them yourself`,
+          not_configured: 'texting is not set up on the platform yet — please tell the customer yourself',
+          opted_out: `${who} opted out of texts — please tell them yourself`,
+          invalid_number: `${who} does not have a valid US mobile number — please contact them yourself`,
+          send_failed: `the text to ${who} could not be delivered — please tell them yourself`,
+          quota_exceeded: 'your confirmation-text allowance is used up — please tell the customer yourself',
+        }[data.sms.reason] || 'no text was sent to the customer')
+      }
+      if (notes.length) alert(`Booking cancelled, but ${notes.join('; and ')}.`)
+      setUpcoming(prev => prev.filter(b => b.id !== booking.id))
+    } finally {
+      setCancellingId(null)
+    }
+  }
+
   const handleConfirmRequest = async (requestId, action, force = false) => {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) return
@@ -364,6 +423,7 @@ function SettingsContent() {
     setPendingRequests(prev => prev.filter(r => r.id !== requestId))
     setManualTimes(prev => { const next = { ...prev }; delete next[requestId]; return next })
     setConflicts(prev => { const next = { ...prev }; delete next[requestId]; return next })
+    loadUpcoming()
   }
 
   const formatEventTime = (value) => {
@@ -495,6 +555,57 @@ function SettingsContent() {
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {/* Upcoming confirmed bookings: the one place to cancel them */}
+        {upcoming.length > 0 && (
+          <div className="mb-6 rounded-xl border border-line bg-white p-5">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="font-display text-[15px] font-semibold text-ink">
+                📅 Upcoming Bookings ({upcoming.length})
+              </h2>
+              <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" className="text-[12px] text-mute underline hover:text-ink">
+                Open Google Calendar
+              </a>
+            </div>
+            <div className="space-y-2">
+              {upcoming.map(b => {
+                const tz = form.timezone || 'America/New_York'
+                const when = new Date(b.requested_start).toLocaleString('en-US', {
+                  timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+                })
+                const via = { web: 'AI chat', form: 'Booking form', phone: 'Phone', callback: 'Callback' }[b.source] || null
+                return (
+                  <div key={b.id} className={`rounded-lg border p-3.5 text-[13px] ${b.calendar_state === 'missing' ? 'border-brass bg-brass/5' : 'border-line bg-white'}`}>
+                    {b.calendar_state === 'missing' && (
+                      <div className="mb-2 rounded-md bg-brass/10 border border-brass/30 px-2.5 py-2 text-[12px] text-ink">
+                        ⚠️ This booking is no longer on your Google Calendar. The customer has not been told. If it was deleted by mistake, re-add it; otherwise cancel it here so they get a text.
+                      </div>
+                    )}
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-ink">{when}</p>
+                        <p className="text-mute">
+                          {b.customer_name ? `${b.customer_name} · ` : ''}{b.phone_number}
+                          {b.service_type ? ` · ${b.service_type}` : ''}{via ? ` · ${via}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => handleCancelBooking(b)}
+                        disabled={cancellingId === b.id}
+                        className="shrink-0 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold text-oxblood hover:bg-porcelain transition disabled:opacity-50"
+                      >
+                        {cancellingId === b.id ? 'Cancelling…' : 'Cancel booking'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <p className="mt-3 text-[12px] text-mute">
+              Cancel bookings here, not by deleting them in Google Calendar: this frees the time slot, removes the calendar event and texts the customer.
+            </p>
           </div>
         )}
 
