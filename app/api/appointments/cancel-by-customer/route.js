@@ -1,146 +1,87 @@
+import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
-import { normalizeUsPhone } from '@/lib/phone'
 import { deleteCalendarEvent } from '@/lib/google-calendar'
-import { sendEmail } from '@/lib/resend-client'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
-import { normalizeBookingCode, extractBookingCode, codesMatch } from '@/lib/booking-code'
+import { sendSms } from '@/lib/send-sms'
+import { ownerCancelText } from '@/lib/sms-templates'
 
 export const dynamic = 'force-dynamic'
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-function escapeHtml(v) {
-  return String(v ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]))
-}
-
+// The owner cancels a CONFIRMED booking: frees the slot, removes the Google
+// Calendar event and (optionally) texts the customer.
 export async function POST(req) {
-  try {
-    const { requestId, phone, bookingCode, reason } = await req.json()
-    const normalized = normalizeUsPhone(phone)
-    const inputCode = normalizeBookingCode(bookingCode)
-    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 300) : ''
+  const supabaseAdmin = getSupabaseAdmin()
 
-    if (!UUID_RE.test(String(requestId || '')) || !normalized) {
-      return Response.json({ error: 'Invalid request.' }, { status: 400 })
-    }
+  const token = req.headers.get('authorization')?.replace('Bearer ', '')
+  if (!token) return Response.json({ error: 'Please log in first' }, { status: 401 })
 
-    const ip = getClientIp(req)
-    const rl = await checkRateLimit({ key: `cancel:${ip}:${requestId}`, max: 5, windowMs: 60_000 })
-    if (!rl.allowed) {
-      return Response.json(
-        { error: 'Too many cancellation attempts. Please try again later.' },
-        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
-      )
-    }
+  const supabaseAuth = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+  const { data: userData, error: authError } = await supabaseAuth.auth.getUser(token)
+  if (authError || !userData?.user) return Response.json({ error: 'Session expired' }, { status: 401 })
 
-    const byPhone = await checkRateLimit({ key: `cancel:phone:${normalized}`, max: 10, windowMs: 60_000 })
-    if (!byPhone.allowed) {
-      return Response.json(
-        { error: 'Too many cancellation attempts. Please try again later.' },
-        { status: 429, headers: { 'Retry-After': String(byPhone.retryAfterSec) } }
-      )
-    }
+  const { data: stylist } = await supabaseAdmin
+    .from('stylists').select('*').eq('auth_user_id', userData.user.id).maybeSingle()
+  if (!stylist) return Response.json({ error: 'Account not found' }, { status: 404 })
 
-    const supabaseAdmin = getSupabaseAdmin()
-    const { data: appt, error: fetchErr } = await supabaseAdmin
-      .from('appointment_requests')
-      .select('*')
-      .eq('id', requestId)
-      .maybeSingle()
+  const { requestId, notifyCustomer = true } = await req.json()
+  if (!requestId) return Response.json({ error: 'Invalid parameters' }, { status: 400 })
 
-    if (fetchErr || !appt) {
-      return Response.json({ error: 'Appointment not found.' }, { status: 404 })
-    }
-
-    // Phone AND booking code must both match. A booking that has no code on
-    // file (e.g. entered by the owner by hand) cannot be cancelled online.
-    // One message for both failures, so it does not reveal which part was wrong.
-    if (appt.phone_number !== normalized || !codesMatch(extractBookingCode(appt), inputCode)) {
-      return Response.json(
-        { error: 'We could not verify this booking. Please check your phone number and booking code, or contact the salon.' },
-        { status: 403 }
-      )
-    }
-
-    if (appt.status === 'cancelled') {
-      return Response.json({ ok: true, alreadyCancelled: true })
-    }
-
-    // Atomic: only one request can move a pending/confirmed booking to
-    // cancelled, so a double click cannot delete the calendar event or email
-    // the owner twice.
-    const { data: cancelled, error: updateErr } = await supabaseAdmin
-      .from('appointment_requests')
-      .update({ status: 'cancelled' })
-      .eq('id', requestId)
-      .in('status', ['pending', 'confirmed'])
-      .select('id')
-      .maybeSingle()
-
-    if (updateErr) throw updateErr
-    if (!cancelled) {
-      return Response.json(
-        { error: 'This appointment has already been handled and cannot be cancelled online.' },
-        { status: 409 }
-      )
-    }
-
-    if (appt.google_event_id) {
-      try {
-        await deleteCalendarEvent(appt.stylist_id, appt.google_event_id)
-      } catch (calErr) {
-        console.error('Failed to delete Google Calendar event:', calErr)
-      }
-    }
-
-    const { data: stylist } = await supabaseAdmin
-      .from('stylists')
-      .select('email, name')
-      .eq('id', appt.stylist_id)
-      .maybeSingle()
-
-    const { data: biz } = await supabaseAdmin
-      .from('business_settings')
-      .select('timezone')
-      .eq('stylist_id', appt.stylist_id)
-      .maybeSingle()
-
-    if (stylist?.email) {
-      try {
-        const tz = biz?.timezone || 'America/New_York'
-        const timeLabel = appt.requested_start
-          ? new Date(appt.requested_start).toLocaleString('en-US', {
-              timeZone: tz,
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit',
-            })
-          : 'Not specified'
-
-        await sendEmail({
-          to: stylist.email,
-          subject: `Appointment cancelled by ${escapeHtml(appt.phone_number)}`,
-          html: `<p>Hi ${escapeHtml(stylist.name || 'there')},</p>
-            <p>A customer cancelled their appointment via your booking page.</p>
-            <ul>
-              <li><strong>Phone:</strong> ${escapeHtml(appt.phone_number)}</li>
-              <li><strong>Service:</strong> ${escapeHtml(appt.service_type || 'Service')}</li>
-              <li><strong>Time:</strong> ${escapeHtml(timeLabel)} (${escapeHtml(tz)})</li>
-              ${cleanReason ? `<li><strong>Reason:</strong> ${escapeHtml(cleanReason)}</li>` : ''}
-            </ul>
-            <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">View your dashboard</a></p>`,
-        })
-      } catch (mailErr) {
-        console.error('Owner cancellation email failed:', mailErr)
-      }
-    }
-
-    return Response.json({ ok: true })
-  } catch (err) {
-    console.error('Customer cancel error:', err)
-    return Response.json({ error: 'Failed to cancel appointment.' }, { status: 500 })
+  const { data: reqRow } = await supabaseAdmin
+    .from('appointment_requests').select('*').eq('id', requestId).eq('stylist_id', stylist.id).maybeSingle()
+  if (!reqRow) return Response.json({ error: 'Booking not found' }, { status: 404 })
+  if (reqRow.status !== 'confirmed') {
+    return Response.json({ error: 'Only confirmed bookings can be cancelled here.' }, { status: 409 })
   }
+
+  // Atomic: only one request can move this booking from confirmed to cancelled,
+  // so a double click cannot delete the event or text the customer twice.
+  const { data: cancelled, error: updateError } = await supabaseAdmin
+    .from('appointment_requests')
+    .update({ status: 'cancelled' })
+    .eq('id', requestId)
+    .eq('stylist_id', stylist.id)
+    .eq('status', 'confirmed')
+    .select('id')
+    .maybeSingle()
+  if (updateError) {
+    console.error('Owner cancel failed:', updateError)
+    return Response.json({ error: 'Could not cancel this booking. Please try again.' }, { status: 500 })
+  }
+  if (!cancelled) return Response.json({ error: 'This booking was already handled.' }, { status: 409 })
+
+  // The booking is cancelled in the database from here on; the rest is best effort.
+  let calendar = 'none'
+  if (reqRow.google_event_id) {
+    try {
+      const gone = await deleteCalendarEvent(stylist.id, reqRow.google_event_id)
+      calendar = gone ? 'deleted' : 'failed'
+    } catch (err) {
+      console.error('Could not delete the Google Calendar event:', err)
+      calendar = 'failed'
+    }
+  }
+
+  let sms = { sent: false, reason: 'skipped' }
+  if (notifyCustomer) {
+    if (!reqRow.sms_consent) {
+      sms = { sent: false, reason: 'no_consent' }
+    } else if (!reqRow.requested_start) {
+      sms = { sent: false, reason: 'missing_time' }
+    } else {
+      const { data: biz } = await supabaseAdmin
+        .from('business_settings').select('timezone').eq('stylist_id', stylist.id).maybeSingle()
+      let customerName = null
+      if (reqRow.client_id) {
+        const { data: clientRow } = await supabaseAdmin
+          .from('clients').select('name').eq('id', reqRow.client_id).maybeSingle()
+        customerName = clientRow?.name || null
+      }
+      sms = await sendSms({
+        supabaseAdmin, stylist, to: reqRow.phone_number, clientId: reqRow.client_id,
+        body: ownerCancelText({ name: customerName, startISO: reqRow.requested_start, timeZone: biz?.timezone || 'America/New_York' }),
+      })
+      if (!sms.sent) console.error('[owner-cancel] customer SMS not sent:', sms.reason, reqRow.phone_number)
+    }
+  }
+
+  return Response.json({ success: true, calendar, sms })
 }
