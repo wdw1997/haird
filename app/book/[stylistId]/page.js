@@ -118,7 +118,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
         setMessages(prev => [...prev, { role: 'system', text: data.message || data.error || 'Something went wrong. Please try again.' }])
       } else {
         setMessages(prev => [...prev, { role: 'assistant', text: data.reply }])
-        if (data.requested) setRequested(true)
+        if (data.requested) setRequested(data.confirmed ? 'confirmed' : true)
       }
     } catch {
       setMessages(prev => [...prev, { role: 'system', text: 'Something went wrong. Please try again.' }])
@@ -158,7 +158,9 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
       </div>
       {requested && (
         <p style={{ fontSize: 13, color: '#166534', background: '#f0fdf4', borderRadius: 8, padding: '8px 12px', margin: '10px 0 0' }}>
-          ✅ Request sent. {biz?.business_name || 'The salon'} {biz?.can_text ? "will text you once it's confirmed." : 'will contact you to confirm.'}
+          {requested === 'confirmed'
+            ? `✅ Booked with ${biz?.business_name || 'the salon'}.${biz?.can_text ? ' A confirmation text is on its way.' : ''}`
+            : <>✅ Request sent. {biz?.business_name || 'The salon'} {biz?.can_text ? "will text you once it's confirmed." : 'will contact you to confirm.'}</>}
         </p>
       )}
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
@@ -435,6 +437,7 @@ export default function PublicBookingPage() {
   const [biz, setBiz] = useState(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [mode, setMode] = useState('chat') // 'chat' | 'form'
 
   const [contact, setContact] = useState({ name: '', phone: '', agreed: false })
@@ -443,6 +446,7 @@ export default function PublicBookingPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [submittedCode, setSubmittedCode] = useState('')
+  const [submittedConfirmed, setSubmittedConfirmed] = useState(false)
   const [error, setError] = useState('')
 
   const dateOptions = useMemo(() => buildDateOptions(), [])
@@ -452,10 +456,11 @@ export default function PublicBookingPage() {
     if (!stylistId) return
     fetch(`/api/book/${stylistId}`)
       .then(async (res) => {
-        if (!res.ok) { setNotFound(true); return }
+        // 404 = this salon link does not exist; anything else is a temporary problem
+        if (!res.ok) { if (res.status === 404) setNotFound(true); else setLoadFailed(true); return }
         setBiz(await res.json())
       })
-      .catch(() => setNotFound(true))
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false))
   }, [stylistId])
 
@@ -517,6 +522,7 @@ export default function PublicBookingPage() {
           )
         } catch {}
       }
+      setSubmittedConfirmed(!!data.confirmed)
       setSubmitted(true)
     } catch {
       setError('Something went wrong. Please try again.')
@@ -526,6 +532,17 @@ export default function PublicBookingPage() {
 
   if (loading) {
     return <div style={{ padding: 40, textAlign: 'center', color: '#666' }}>Loading...</div>
+  }
+
+  if (loadFailed) {
+    return (
+      <div style={{ padding: 40, textAlign: 'center', color: '#666' }}>
+        <p>We couldn&apos;t load this booking page right now.</p>
+        <button onClick={() => window.location.reload()} style={{ marginTop: 12, padding: '8px 16px', borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer' }}>
+          Try again
+        </button>
+      </div>
+    )
   }
 
   if (notFound) {
@@ -540,10 +557,14 @@ export default function PublicBookingPage() {
     return (
       <div style={{ maxWidth: 480, margin: '80px auto', padding: 32, textAlign: 'center' }}>
         <div style={{ fontSize: 40, marginBottom: 12 }}>✅</div>
-        <h1 style={{ fontSize: 22, marginBottom: 8 }}>Request received!</h1>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>{submittedConfirmed ? "You're booked!" : 'Request received!'}</h1>
         <p style={{ color: '#666', fontSize: 15 }}>
-          Thanks{contact.name ? `, ${contact.name}` : ''}! {biz?.business_name || 'We'} {biz?.can_text ? 'will text you' : 'will contact you'} shortly to confirm
-          {form.date && form.time ? ' your requested time' : ''}.
+          {submittedConfirmed ? (
+            <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your appointment with {biz?.business_name || 'the salon'} is confirmed{form.date && form.time ? ` for ${form.date} at ${form.time}` : ''}.{biz?.can_text ? ' A confirmation text is on its way.' : ''}</>
+          ) : (
+            <>Thanks{contact.name ? `, ${contact.name}` : ''}! {biz?.business_name || 'We'} {biz?.can_text ? 'will text you' : 'will contact you'} shortly to confirm
+            {form.date && form.time ? ' your requested time' : ''}.</>
+          )}
         </p>
         <BookingCodeCard code={submittedCode} />
         <ManageBookingModal stylistId={stylistId} biz={biz} />
