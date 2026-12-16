@@ -18,6 +18,10 @@ const REASONS = [
     body: 'The free trial removes the risk from your recommendation — they can see it working before spending anything.',
   },
   {
+    title: 'A simple promise to repeat',
+    body: 'Veloceia charges a flat monthly price: no commission, no new-client fees and no per-booking fees. Salons that have been burned by platforms that take a cut tend to notice that straight away.',
+  },
+  {
     title: 'A wide, easy-to-reach audience',
     body: 'Solo stylists, barbershops, nail and lash studios, spas — anyone who takes appointments by text is a fit.',
   },
