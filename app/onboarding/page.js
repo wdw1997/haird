@@ -523,6 +523,10 @@ function LiveStep({ bookingUrl, calendarConnected, onDone, trialDays, unlocked }
         </ol>
       </div>
 
+      <p className={`${helper} mt-4 text-center`}>
+        Veloceia never takes a cut of your bookings: no commission, no new-client fees, no per-booking fees.
+      </p>
+
       {trialDays !== null && (
         <div className={`${card} mt-4`}>
           <p className="text-[14px] font-semibold text-ink">Your free trial: {trialDays} {trialDays === 1 ? 'day' : 'days'} left</p>
