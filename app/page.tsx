@@ -302,7 +302,8 @@ function HomeContent() {
 
           <div id="upgrade" className="mt-8 rounded-2xl bg-white p-5 shadow-sm border border-gray-100">
             <h2 className="text-base font-bold text-gray-900 mb-1">Upgrade Plan</h2>
-            <p className="text-xs text-gray-400 mb-4">More AI chat, voice recognition and confirmation texts</p>
+            <p className="text-xs text-gray-400 mb-1">More AI chat, voice recognition and confirmation texts</p>
+            <p className="text-xs font-medium text-emerald-700 mb-4">Flat monthly price. No commission, no new-client fees, no per-booking fees.</p>
             <div className="flex flex-col gap-3">
               <button onClick={() => goToCheckout('pro', true)} className="w-full flex items-center justify-between rounded-xl bg-gray-900 p-3.5 text-white transition hover:bg-gray-800 border-0 cursor-pointer">
                 <div>
@@ -367,6 +368,9 @@ function HomeContent() {
         <Link href="/login" className="inline-block bg-black text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300">
           Start for Free
         </Link>
+        <p className="mt-5 text-sm text-zinc-500">
+          No commission &middot; No new-client fees &middot; No per-booking fees
+        </p>
       </main>
       {/* Feature grid — each card pairs a real capability with a small preview
           of what it actually looks like in the product, instead of a stock
@@ -532,7 +536,14 @@ function HomeContent() {
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl font-bold tracking-tight mb-4">Simple, transparent pricing</h2>
-            <p className="text-zinc-500">Upgrade when you need more power.</p>
+            <p className="text-zinc-500">Flat monthly price. Upgrade when you need more power.</p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              {['No commission', 'No new-client fees', 'No per-booking fees'].map((t) => (
+                <span key={t} className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700">
+                  ✓ {t}
+                </span>
+              ))}
+            </div>
           </div>
 
           <div className="grid md:grid-cols-3 gap-8">
