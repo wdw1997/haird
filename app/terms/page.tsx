@@ -6,7 +6,7 @@ export default function TermsPage() {
         <Link href="/" className="text-sm font-medium text-zinc-400 hover:text-black mb-8 inline-block">← Back to Home</Link>
         <h1 className="text-3xl font-bold mb-8">Terms of Service</h1>
         <div className="prose prose-zinc text-zinc-600 space-y-6">
-          <p>Last updated: December 9, 2026</p>
+          <p>Last updated: December 16, 2026</p>
           <p>Welcome to Veloceia. This website and the Veloceia services are operated and legally owned by Xinwei (Tongxiang) E-Commerce Co., Ltd. (the "Company," "we," "us," or "our").</p>
           <h2 className="text-xl font-semibold text-black mt-8">1. Acceptance of Terms</h2>
           <p>By accessing and using Veloceia (the "Service"), you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the Service.</p>
@@ -16,6 +16,7 @@ export default function TermsPage() {
 
           <h2 className="text-xl font-semibold text-black mt-8">3. Subscriptions and Payments</h2>
           <p>We offer a free 21-day trial, a Pro plan ($30/month), and a Team plan ($60/month). You can also buy a one-time top-up pack ($9.90). Payments are processed securely via Creem. You can cancel your subscription at any time.</p>
+          <p><strong>Our pricing commitment.</strong> Veloceia is priced as a flat subscription, plus optional one-time top-up packs. We do not charge a commission or take a percentage of your bookings or revenue, we do not charge fees for new clients, and we do not charge per booking. Each plan includes a monthly allowance of AI chat replies, voice formulas and booking confirmation texts, and you can add more usage with a top-up pack. Third-party charges, such as the message and data rates your customers' mobile carriers may apply, are separate. If we change our pricing or this commitment, we will notify subscribers by email in advance.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">4. Text Messaging (SMS) Program</h2>
           <p><strong>Program description.</strong> Veloceia sends appointment notification text messages on behalf of the salons that use the Service, such as confirmation that a requested appointment time has been confirmed or declined. Messages are sent only to people who have asked a salon to book an appointment and have agreed to receive them.</p>
