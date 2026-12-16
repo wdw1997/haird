@@ -2,8 +2,9 @@
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
-import { zonedTimeToUtcISO, getAvailabilitySlots, isSlotFree } from '@/lib/google-calendar'
-import { smsEnabledFor } from '@/lib/send-sms'
+import { zonedTimeToUtcISO, getAvailabilitySlots, isSlotFree, createCalendarEvent } from '@/lib/google-calendar'
+import { smsEnabledFor, sendSms } from '@/lib/send-sms'
+import { confirmationText } from '@/lib/sms-templates'
 import { sendEmail } from '@/lib/resend-client'
 import { generateBookingCode, extractBookingCode, withBookingCode } from '@/lib/booking-code'
 import { createRequestWithinCapacity } from '@/lib/booking-capacity'
@@ -300,6 +301,7 @@ export async function POST(req, { params }) {
     .maybeSingle()
 
   let bookingCode = ''
+  let autoConfirmed = false
 
   if (dup) {
     bookingCode = extractBookingCode(dup) || generateBookingCode()
@@ -312,9 +314,14 @@ export async function POST(req, { params }) {
 
     const noteWithCode = withBookingCode(baseNote, bookingCode)
 
+    // In "AI confirms bookings automatically" mode the form behaves like the AI
+    // chat: with a connected calendar the booking is confirmed right away.
+    const wantAuto = biz?.booking_mode === 'ai_auto_confirm' && !!stylist.google_cal_refresh_token_encrypted
+
     // Enforce booking capacity in the database.
+    let reserved = null
     try {
-      await createRequestWithinCapacity(supabaseAdmin, {
+      reserved = await createRequestWithinCapacity(supabaseAdmin, {
         stylist_id: stylistId,
         client_id: clientId,
         phone_number: phone,
@@ -322,7 +329,7 @@ export async function POST(req, { params }) {
         requested_start: startISO,
         requested_end: endISO,
         notes: noteWithCode,
-        status: 'pending',
+        status: wantAuto ? 'confirmed' : 'pending',
         source: 'form',
         sms_consent: true,
       })
@@ -347,20 +354,49 @@ export async function POST(req, { params }) {
       )
     }
 
+    if (wantAuto && reserved?.id) {
+      try {
+        const event = await createCalendarEvent(stylistId, {
+          summary: `Appointment: ${service || 'Service'} - ${name || phone}`,
+          description: `Customer phone: ${phone}\nNotes: ${message || ''}`,
+          startISO, endISO, timeZone,
+        })
+        if (event?.id) {
+          await supabaseAdmin.from('appointment_requests').update({ google_event_id: event.id }).eq('id', reserved.id)
+        }
+        autoConfirmed = true
+      } catch (calendarError) {
+        // Do not lose the customer: fall back to a normal pending request for the owner to confirm.
+        console.error('Auto-confirm (form): calendar event failed, keeping the request pending:', calendarError)
+        await supabaseAdmin.from('appointment_requests').update({ status: 'pending' }).eq('id', reserved.id)
+      }
+      if (autoConfirmed) {
+        try {
+          const smsResult = await sendSms({
+            supabaseAdmin, stylist, to: phone, clientId,
+            body: confirmationText({ name, startISO, timeZone }),
+          })
+          if (!smsResult?.sent) console.error('[auto-confirm form] confirmation SMS not sent:', smsResult?.reason, phone)
+        } catch (smsError) {
+          console.error('Auto-confirm (form) SMS failed:', smsError)
+        }
+      }
+    }
+
     // Notify the salon owner by email.
     if (stylist.email) {
       try {
         await sendEmail({
           to: stylist.email,
-          subject: `New booking request from ${name || phone}`,
-          html: `<p>You have a new request from your booking page.</p>
+          subject: autoConfirmed ? `New booking confirmed: ${name || phone}` : `New booking request from ${name || phone}`,
+          html: `<p>${autoConfirmed ? 'A booking from your booking page was confirmed automatically and added to your calendar.' : 'You have a new request from your booking page.'}</p>
             <p><strong>Name:</strong> ${escapeHtml(name || 'Not provided')}<br/>
             <strong>Phone:</strong> ${escapeHtml(phone)}<br/>
             <strong>Service:</strong> ${escapeHtml(service || 'Not specified')} (${escapeHtml(duration)} min)<br/>
             <strong>Booking code:</strong> ${escapeHtml(bookingCode)}<br/>
             <strong>Requested time:</strong> ${escapeHtml(date)} ${escapeHtml(time)} (${escapeHtml(timeZone)})<br/>
             <strong>Note:</strong> ${escapeHtml(message || '—')}</p>
-            <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">Review and confirm in your dashboard</a></p>`,
+            <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">${autoConfirmed ? 'View it in your dashboard' : 'Review and confirm in your dashboard'}</a></p>`,
         })
       } catch (err) {
         console.error('Owner notification email failed:', err)
@@ -370,6 +406,7 @@ export async function POST(req, { params }) {
 
   return Response.json({
     ok: true,
-    bookingCode
+    bookingCode,
+    confirmed: autoConfirmed
   })
 }
