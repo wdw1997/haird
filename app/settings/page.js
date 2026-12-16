@@ -51,6 +51,7 @@ const APPT_DATE_OPTIONS = buildDateOptions()
 const APPT_TIME_OPTIONS = buildTimeOptions()
 
 const TABS = [
+  { id: 'bookings', label: 'Bookings', dot: 'bg-brass' },
   { id: 'details', label: 'Salon Details', dot: 'bg-oxblood' },
   { id: 'connections', label: 'Connections', dot: 'bg-sage' },
   { id: 'tools', label: 'Tools', dot: 'bg-brass' },
@@ -105,7 +106,7 @@ function normalizeServicesForForm(rawServices) {
 
 function SettingsContent() {
   const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState('details')
+  const [activeTab, setActiveTab] = useState('bookings')
   const [stylistId, setStylistId] = useState(null)
   const [form, setForm] = useState({
     business_name: '', address: '', contact_phone: '',
@@ -134,6 +135,7 @@ function SettingsContent() {
   const [pendingRequests, setPendingRequests] = useState([])
   const [upcoming, setUpcoming] = useState([])
   const [cancellingId, setCancellingId] = useState(null)
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false)
   const [manualTimes, setManualTimes] = useState({})
   const [conflicts, setConflicts] = useState({})
 
@@ -470,9 +472,37 @@ function SettingsContent() {
           </span>
         </div>
 
+        {/* Swatch tabs */}
+        <div className="rounded-t-2xl bg-ink px-2 pt-2">
+          <div className="flex items-end gap-1">
+            {TABS.map(tab => {
+              const active = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex items-center gap-2 rounded-t-xl px-4 py-3 text-[13.5px] transition
+                    ${active ? 'bg-porcelain text-ink -mb-px z-10' : 'text-porcelain/60 hover:text-porcelain hover:bg-white/5'}`}
+                >
+                  <span className={`h-2 w-2 rounded-full ${tab.dot}`} />
+                  <span className="font-display font-semibold">{tab.label}</span>
+                  {tab.id === 'bookings' && pendingRequests.length > 0 && (
+                    <span className="rounded-full bg-oxblood px-1.5 text-[11px] font-semibold leading-5 text-white">{pendingRequests.length}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Content card */}
+        <div className="rounded-b-2xl rounded-tr-2xl border border-line bg-porcelain p-5 md:p-7">
+
+          {activeTab === 'bookings' && (
+            <div className="space-y-5">
         {/* Pending requests */}
         {pendingRequests.length > 0 && (
-          <div className="mb-6 rounded-xl border border-oxblood/25 bg-oxblood/5 p-5">
+          <div className="rounded-xl border border-oxblood/25 bg-oxblood/5 p-5">
             <h2 className="font-display text-[15px] font-semibold text-oxblood mb-3">
               ⏳ Pending Appointment Requests ({pendingRequests.length})
             </h2>
@@ -559,78 +589,74 @@ function SettingsContent() {
         )}
 
         {/* Upcoming confirmed bookings: the one place to cancel them */}
-        {upcoming.length > 0 && (
-          <div className="mb-6 rounded-xl border border-line bg-white p-5">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="font-display text-[15px] font-semibold text-ink">
-                📅 Upcoming Bookings ({upcoming.length})
-              </h2>
-              <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" className="text-[12px] text-mute underline hover:text-ink">
-                Open Google Calendar
-              </a>
-            </div>
-            <div className="space-y-2">
-              {upcoming.map(b => {
-                const tz = form.timezone || 'America/New_York'
-                const when = new Date(b.requested_start).toLocaleString('en-US', {
-                  timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-                })
-                const via = { web: 'AI chat', form: 'Booking form', phone: 'Phone', callback: 'Callback' }[b.source] || null
-                return (
-                  <div key={b.id} className={`rounded-lg border p-3.5 text-[13px] ${b.calendar_state === 'missing' ? 'border-brass bg-brass/5' : 'border-line bg-white'}`}>
-                    {b.calendar_state === 'missing' && (
-                      <div className="mb-2 rounded-md bg-brass/10 border border-brass/30 px-2.5 py-2 text-[12px] text-ink">
-                        ⚠️ This booking is no longer on your Google Calendar. The customer has not been told. If it was deleted by mistake, re-add it; otherwise cancel it here so they get a text.
+        {upcoming.length > 0 && (() => {
+          const tz = form.timezone || 'America/New_York'
+          const dayLabel = (iso) => new Date(iso).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric' })
+          const timeLabel = (iso) => new Date(iso).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' })
+          const visible = showAllUpcoming ? upcoming : upcoming.slice(0, 6)
+          const groups = []
+          visible.forEach(b => {
+            const day = dayLabel(b.requested_start)
+            const last = groups[groups.length - 1]
+            if (last && last.day === day) last.items.push(b)
+            else groups.push({ day, items: [b] })
+          })
+          const via = { web: 'AI chat', form: 'Form', phone: 'Phone', callback: 'Callback' }
+          return (
+            <div className="rounded-xl border border-line bg-white p-5">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="font-display text-[15px] font-semibold text-ink">
+                  📅 Upcoming Bookings ({upcoming.length})
+                </h2>
+                <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" className="text-[12px] text-mute underline hover:text-ink">
+                  Open Google Calendar
+                </a>
+              </div>
+              {groups.map(g => (
+                <div key={g.day} className="mb-3 last:mb-0">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-mute">{g.day}</p>
+                  <div className="divide-y divide-line rounded-lg border border-line">
+                    {g.items.map(b => (
+                      <div key={b.id} className={`px-3 py-2.5 text-[13px] ${b.calendar_state === 'missing' ? 'bg-brass/5' : ''}`}>
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="min-w-0 truncate text-ink">
+                            <span className="font-semibold">{timeLabel(b.requested_start)}</span>
+                            <span className="text-mute"> · {b.customer_name || b.phone_number}{b.service_type ? ` · ${b.service_type}` : ''}{via[b.source] ? ` · ${via[b.source]}` : ''}</span>
+                          </p>
+                          <button
+                            onClick={() => handleCancelBooking(b)}
+                            disabled={cancellingId === b.id}
+                            className="shrink-0 text-[12.5px] font-semibold text-oxblood underline-offset-2 hover:underline disabled:opacity-50"
+                          >
+                            {cancellingId === b.id ? 'Cancelling…' : 'Cancel'}
+                          </button>
+                        </div>
+                        {b.calendar_state === 'missing' && (
+                          <p className="mt-1 text-[12px] text-ink">
+                            ⚠️ No longer on your Google Calendar, and the customer has not been told. Cancel it here to text them, or re-add the event if it was deleted by mistake.
+                          </p>
+                        )}
                       </div>
-                    )}
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-ink">{when}</p>
-                        <p className="text-mute">
-                          {b.customer_name ? `${b.customer_name} · ` : ''}{b.phone_number}
-                          {b.service_type ? ` · ${b.service_type}` : ''}{via ? ` · ${via}` : ''}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => handleCancelBooking(b)}
-                        disabled={cancellingId === b.id}
-                        className="shrink-0 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold text-oxblood hover:bg-porcelain transition disabled:opacity-50"
-                      >
-                        {cancellingId === b.id ? 'Cancelling…' : 'Cancel booking'}
-                      </button>
-                    </div>
+                    ))}
                   </div>
-                )
-              })}
-            </div>
-            <p className="mt-3 text-[12px] text-mute">
-              Cancel bookings here, not by deleting them in Google Calendar: this frees the time slot, removes the calendar event and texts the customer.
-            </p>
-          </div>
-        )}
-
-        {/* Swatch tabs */}
-        <div className="rounded-t-2xl bg-ink px-2 pt-2">
-          <div className="flex items-end gap-1">
-            {TABS.map(tab => {
-              const active = activeTab === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex items-center gap-2 rounded-t-xl px-4 py-3 text-[13.5px] transition
-                    ${active ? 'bg-porcelain text-ink -mb-px z-10' : 'text-porcelain/60 hover:text-porcelain hover:bg-white/5'}`}
-                >
-                  <span className={`h-2 w-2 rounded-full ${tab.dot}`} />
-                  <span className="font-display font-semibold">{tab.label}</span>
+                </div>
+              ))}
+              {upcoming.length > 6 && (
+                <button onClick={() => setShowAllUpcoming(v => !v)} className="mt-2 text-[12.5px] font-semibold text-ink underline underline-offset-2">
+                  {showAllUpcoming ? 'Show fewer' : `Show all ${upcoming.length}`}
                 </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Content card */}
-        <div className="rounded-b-2xl rounded-tr-2xl border border-line bg-porcelain p-5 md:p-7">
+              )}
+              <p className="mt-3 text-[12px] text-mute">
+                Cancel bookings here, not by deleting them in Google Calendar: this frees the time slot, removes the calendar event and texts the customer.
+              </p>
+            </div>
+          )
+        })()}
+        {pendingRequests.length === 0 && upcoming.length === 0 && (
+          <p className="py-8 text-center text-[13.5px] text-mute">No pending requests or upcoming bookings right now.</p>
+        )}
+            </div>
+          )}
 
           {activeTab === 'details' && (
             <div className="space-y-7">
