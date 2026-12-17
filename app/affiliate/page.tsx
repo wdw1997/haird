@@ -18,6 +18,10 @@ const REASONS = [
     body: 'The free trial removes the risk from your recommendation — they can see it working before spending anything.',
   },
   {
+    title: 'No-show protection built in',
+    body: 'Salons can ask for a deposit or a card on file from the clients they choose, with the money going straight to the salon and never through Veloceia.',
+  },
+  {
     title: 'A simple promise to repeat',
     body: 'Veloceia charges a flat monthly price: no commission, no new-client fees and no per-booking fees. Salons that have been burned by platforms that take a cut tend to notice that straight away.',
   },
