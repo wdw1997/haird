@@ -1,3 +1,4 @@
+
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
@@ -7,8 +8,6 @@ import { confirmationText } from '@/lib/sms-templates'
 import { sendEmail } from '@/lib/resend-client'
 import { generateBookingCode, extractBookingCode, withBookingCode } from '@/lib/booking-code'
 import { createRequestWithinCapacity } from '@/lib/booking-capacity'
-import { evaluateNoShowRequirement, getClientNoShowStats } from '@/lib/no-show-rules'
-import { maskSuspectedCards } from '@/lib/sanitize'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,6 +38,8 @@ export async function GET(req, { params }) {
     .eq('id', stylistId)
     .maybeSingle()
 
+  // A failed lookup (database or key problem) is NOT the same as "no such salon":
+  // answer 503 so the page can ask the visitor to retry, and leave a trace in the logs.
   if (stylistError) {
     console.error('[book GET] stylist lookup failed:', stylistError)
     return Response.json({ error: 'temporarily_unavailable' }, { status: 503 })
@@ -71,7 +72,7 @@ export async function GET(req, { params }) {
         .from('appointment_requests')
         .select('requested_start, requested_end')
         .eq('stylist_id', stylistId)
-        .in('status', ['awaiting_no_show_step', 'pending', 'confirmed'])
+        .in('status', ['pending', 'confirmed'])
         .lt('requested_start', dayEndISO)
         .gt('requested_end', dayStartISO)
 
@@ -130,14 +131,6 @@ export async function GET(req, { params }) {
     full_times: fullTimes,
     chat_enabled: isWebChatEnabled(stylist),
     can_text: !!smsEnabledFor(stylist),
-    no_show_policy: biz?.no_show_protection_enabled
-      ? {
-          enabled: true,
-          mode: biz.no_show_mode === 'card_on_file' ? 'card_on_file' : 'deposit',
-          ratio_pct: biz.no_show_ratio_pct || 30,
-          free_cancel_hours: biz.no_show_free_cancel_hours ?? 24,
-        }
-      : { enabled: false },
   })
 }
 
@@ -149,15 +142,16 @@ export async function POST(req, { params }) {
   }
 
   let body
+
   try {
     body = await req.json()
   } catch {
     return Response.json({ error: 'Invalid request' }, { status: 400 })
   }
 
-  const name = maskSuspectedCards(String(body.name || '').trim()).slice(0, 100)
-  const service = maskSuspectedCards(String(body.service || '').trim()).slice(0, 120)
-  const message = maskSuspectedCards(String(body.message || '').trim()).slice(0, 1000)
+  const name = String(body.name || '').trim().slice(0, 100)
+  const service = String(body.service || '').trim().slice(0, 120)
+  const message = String(body.message || '').trim().slice(0, 1000)
   const date = String(body.date || '').trim()
   const time = String(body.time || '').trim()
   const duration = Math.min(Math.max(Number(body.duration) || 60, 15), 600)
@@ -215,6 +209,7 @@ export async function POST(req, { params }) {
 
   try {
     startISO = zonedTimeToUtcISO(date, time, timeZone)
+
     endISO = new Date(
       new Date(startISO).getTime() + duration * 60000
     ).toISOString()
@@ -232,6 +227,7 @@ export async function POST(req, { params }) {
     )
   }
 
+  // Check Google Calendar availability and salon-wide capacity.
   if (stylist.google_cal_refresh_token_encrypted) {
     const maxConcurrent = Math.max(
       1,
@@ -280,16 +276,7 @@ export async function POST(req, { params }) {
     }
   }
 
-  const clientStats = await getClientNoShowStats(supabaseAdmin, stylistId, phone)
-  const noShowEval = evaluateNoShowRequirement({
-    biz,
-    serviceName: service,
-    durationMin: duration,
-    startISO,
-    isNewClient: clientStats.isNewClient,
-    pastNoShowCount: clientStats.pastNoShowCount,
-  })
-
+  // Find or create the client.
   let clientId = null
 
   const { data: existing } = await supabaseAdmin
@@ -316,36 +303,21 @@ export async function POST(req, { params }) {
     clientId = created?.id || null
   }
 
+  // Check whether this customer already submitted the same pending request.
   const { data: dup } = await supabaseAdmin
     .from('appointment_requests')
-    .select('id, notes, status, no_show_required, no_show_mode, no_show_ratio_pct, no_show_amount_cents, no_show_free_cancel_hours, no_show_payment_url, no_show_policy_snapshot, no_show_consented_at')
+    .select('id, notes')
     .eq('stylist_id', stylistId)
     .eq('phone_number', phone)
     .eq('requested_start', startISO)
-    .in('status', ['awaiting_no_show_step', 'pending'])
+    .eq('status', 'pending')
     .maybeSingle()
 
   let bookingCode = ''
   let autoConfirmed = false
-  let requestId = null
-  let noShowPayload = null
 
   if (dup) {
-    requestId = dup.id
     bookingCode = extractBookingCode(dup) || generateBookingCode()
-    if (dup.no_show_required) {
-      noShowPayload = {
-        required: true,
-        requestId: dup.id,
-        mode: dup.no_show_mode,
-        ratioPct: dup.no_show_ratio_pct,
-        amountCents: dup.no_show_amount_cents,
-        freeCancelHours: dup.no_show_free_cancel_hours,
-        paymentUrl: dup.no_show_payment_url,
-        policySnapshot: dup.no_show_policy_snapshot,
-        consented: !!dup.no_show_consented_at,
-      }
-    }
   } else {
     bookingCode = generateBookingCode()
 
@@ -355,14 +327,11 @@ export async function POST(req, { params }) {
 
     const noteWithCode = withBookingCode(baseNote, bookingCode)
 
-    const initialStatus = noShowEval.required
-      ? 'awaiting_no_show_step'
-      : (biz?.booking_mode === 'ai_auto_confirm' && !!stylist.google_cal_refresh_token_encrypted
-          ? 'confirmed'
-          : 'pending')
+    // In "AI confirms bookings automatically" mode the form behaves like the AI
+    // chat: with a connected calendar the booking is confirmed right away.
+    const wantAuto = biz?.booking_mode === 'ai_auto_confirm' && !!stylist.google_cal_refresh_token_encrypted
 
-    const wantAuto = !noShowEval.required && initialStatus === 'confirmed'
-
+    // Enforce booking capacity in the database.
     let reserved = null
     try {
       reserved = await createRequestWithinCapacity(supabaseAdmin, {
@@ -373,18 +342,10 @@ export async function POST(req, { params }) {
         requested_start: startISO,
         requested_end: endISO,
         notes: noteWithCode,
-        status: initialStatus,
+        status: wantAuto ? 'confirmed' : 'pending',
         source: 'form',
         sms_consent: true,
-        no_show_required: noShowEval.required,
-        no_show_mode: noShowEval.required ? noShowEval.mode : null,
-        no_show_ratio_pct: noShowEval.required ? noShowEval.ratioPct : null,
-        no_show_amount_cents: noShowEval.required ? noShowEval.amountCents : null,
-        no_show_free_cancel_hours: noShowEval.required ? noShowEval.freeCancelHours : null,
-        no_show_payment_url: noShowEval.required ? noShowEval.paymentUrl : null,
-        no_show_policy_snapshot: noShowEval.required ? noShowEval.snapshot : null,
       })
-      requestId = reserved?.id || null
     } catch (insertError) {
       if (insertError.code === 'BOOKING_CAPACITY_REACHED') {
         return Response.json(
@@ -406,20 +367,6 @@ export async function POST(req, { params }) {
       )
     }
 
-    if (noShowEval.required && requestId) {
-      noShowPayload = {
-        required: true,
-        requestId,
-        mode: noShowEval.mode,
-        ratioPct: noShowEval.ratioPct,
-        amountCents: noShowEval.amountCents,
-        freeCancelHours: noShowEval.freeCancelHours,
-        paymentUrl: noShowEval.paymentUrl,
-        policySnapshot: noShowEval.snapshot,
-        consented: false,
-      }
-    }
-
     if (wantAuto && reserved?.id) {
       try {
         const event = await createCalendarEvent(stylistId, {
@@ -432,6 +379,7 @@ export async function POST(req, { params }) {
         }
         autoConfirmed = true
       } catch (calendarError) {
+        // Do not lose the customer: fall back to a normal pending request for the owner to confirm.
         console.error('Auto-confirm (form): calendar event failed, keeping the request pending:', calendarError)
         await supabaseAdmin.from('appointment_requests').update({ status: 'pending' }).eq('id', reserved.id)
       }
@@ -448,29 +396,20 @@ export async function POST(req, { params }) {
       }
     }
 
+    // Notify the salon owner by email.
     if (stylist.email) {
       try {
-        const subject = noShowEval.required
-          ? `New booking awaiting deposit/card step: ${name || phone}`
-          : autoConfirmed
-            ? `New booking confirmed: ${name || phone}`
-            : `New booking request from ${name || phone}`
-        const intro = noShowEval.required
-          ? 'A customer requested a time that triggered your No-Show Protection policy. Their slot is held while they complete your payment/card-on-file step; verify receipt in your dashboard before confirming.'
-          : autoConfirmed
-            ? 'A booking from your booking page was confirmed automatically and added to your calendar.'
-            : 'You have a new request from your booking page.'
         await sendEmail({
           to: stylist.email,
-          subject,
-          html: `<p>${intro}</p>
+          subject: autoConfirmed ? `New booking confirmed: ${name || phone}` : `New booking request from ${name || phone}`,
+          html: `<p>${autoConfirmed ? 'A booking from your booking page was confirmed automatically and added to your calendar.' : 'You have a new request from your booking page.'}</p>
             <p><strong>Name:</strong> ${escapeHtml(name || 'Not provided')}<br/>
             <strong>Phone:</strong> ${escapeHtml(phone)}<br/>
             <strong>Service:</strong> ${escapeHtml(service || 'Not specified')} (${escapeHtml(duration)} min)<br/>
             <strong>Booking code:</strong> ${escapeHtml(bookingCode)}<br/>
             <strong>Requested time:</strong> ${escapeHtml(date)} ${escapeHtml(time)} (${escapeHtml(timeZone)})<br/>
             <strong>Note:</strong> ${escapeHtml(message || '—')}</p>
-            <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">Review in your dashboard</a></p>`,
+            <p><a href="${process.env.NEXT_PUBLIC_APP_URL}/settings">${autoConfirmed ? 'View it in your dashboard' : 'Review and confirm in your dashboard'}</a></p>`,
         })
       } catch (err) {
         console.error('Owner notification email failed:', err)
@@ -480,9 +419,7 @@ export async function POST(req, { params }) {
 
   return Response.json({
     ok: true,
-    requestId,
     bookingCode,
-    confirmed: autoConfirmed,
-    noShow: noShowPayload,
+    confirmed: autoConfirmed
   })
 }
