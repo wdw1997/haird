@@ -47,7 +47,9 @@ export async function POST(req) {
     return Response.json({ error: 'Appointment request not found' }, { status: 404 })
   }
 
-  if (reqRow.status && reqRow.status !== 'pending') {
+  // A request waiting for a deposit / card is confirmed by the salon once it has seen
+  // the deposit or the saved card in its own payment system (or chooses to waive it).
+  if (reqRow.status && !['pending', 'awaiting_deposit'].includes(reqRow.status)) {
     return Response.json({ error: 'This request has already been handled.' }, { status: 409 })
   }
 
@@ -65,7 +67,7 @@ export async function POST(req) {
       .update({ status: 'declined' })
       .eq('id', requestId)
       .eq('stylist_id', stylist.id)
-      .eq('status', 'pending')
+      .in('status', ['pending', 'awaiting_deposit'])
       .select('id')
       .maybeSingle()
 
@@ -164,6 +166,7 @@ export async function POST(req) {
         status: 'confirmed',
         requested_start: startISO,
         requested_end: endISO,
+        ...(reqRow.status === 'awaiting_deposit' ? { deposit_confirmed_at: new Date().toISOString() } : {}),
         ...(createdEvent?.id ? { google_event_id: createdEvent.id } : {}),
       })
       .eq('id', requestId)
