@@ -34,8 +34,34 @@ export async function POST(req) {
     return Response.json({ error: 'Could not load bookings.' }, { status: 500 })
   }
 
+  // Finished appointments of the last 14 days: the salon marks the ones nobody came to.
+  const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString()
+  const { data: pastRows } = await supabaseAdmin
+    .from('appointment_requests')
+    .select('id, client_id, phone_number, service_type, requested_start, requested_end, status, deposit_mode, deposit_amount_cents, deposit_consented_at')
+    .eq('stylist_id', stylist.id)
+    .in('status', ['confirmed', 'no_show'])
+    .lt('requested_end', new Date().toISOString())
+    .gte('requested_end', twoWeeksAgo)
+    .order('requested_start', { ascending: false })
+    .limit(30)
+
+  // Latest decision the salon recorded for each no-show.
+  const decisions = {}
+  const noShowIds = (pastRows || []).filter((r) => r.status === 'no_show').map((r) => r.id)
+  if (noShowIds.length) {
+    const { data: decisionRows } = await supabaseAdmin
+      .from('deposit_audit_log')
+      .select('request_id, details, created_at')
+      .eq('stylist_id', stylist.id)
+      .eq('event_type', 'owner_decision')
+      .in('request_id', noShowIds)
+      .order('created_at', { ascending: true })
+    ;(decisionRows || []).forEach((d) => { decisions[d.request_id] = d.details?.decision || null })
+  }
+
   const names = {}
-  const clientIds = [...new Set((rows || []).map((r) => r.client_id).filter(Boolean))]
+  const clientIds = [...new Set([...(rows || []), ...(pastRows || [])].map((r) => r.client_id).filter(Boolean))]
   if (clientIds.length) {
     const { data: clients } = await supabaseAdmin.from('clients').select('id, name').in('id', clientIds)
     ;(clients || []).forEach((c) => { names[c.id] = c.name })
@@ -49,6 +75,18 @@ export async function POST(req) {
   }
 
   return Response.json({
+    recent: (pastRows || []).map((r) => ({
+      id: r.id,
+      customer_name: names[r.client_id] || null,
+      phone_number: r.phone_number,
+      service_type: r.service_type,
+      requested_start: r.requested_start,
+      status: r.status,
+      deposit_mode: r.deposit_mode || null,
+      deposit_amount_cents: r.deposit_amount_cents || null,
+      customer_agreed: !!r.deposit_consented_at,
+      decision: decisions[r.id] || null,
+    })),
     bookings: (rows || []).map((r) => ({
       id: r.id,
       customer_name: names[r.client_id] || null,
