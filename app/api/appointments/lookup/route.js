@@ -2,6 +2,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { normalizeUsPhone } from '@/lib/phone'
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
 import { normalizeBookingCode, extractBookingCode, codesMatch } from '@/lib/booking-code'
+import { getDepositSettings, publicDeposit } from '@/lib/deposit'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,28 +43,42 @@ export async function POST(req) {
       .select('*')
       .eq('stylist_id', stylistId)
       .eq('phone_number', normalized)
-      .in('status', ['pending', 'confirmed'])
+      .in('status', ['pending', 'confirmed', 'awaiting_deposit'])
       .order('requested_start', { ascending: true })
 
     if (error) throw error
+
+    const [{ data: biz }, { data: stylistRow }] = await Promise.all([
+      supabaseAdmin.from('business_settings').select('*').eq('stylist_id', stylistId).maybeSingle(),
+      supabaseAdmin.from('stylists').select('name').eq('id', stylistId).maybeSingle(),
+    ])
+    const depSettings = getDepositSettings(biz)
 
     // Phone alone is not enough: only rows whose booking code matches come back,
     // and only the fields the customer needs (never notes or the code itself).
     const appointments = (requests || [])
       .filter((row) => codesMatch(extractBookingCode(row), inputCode))
-      .map((row) => ({
-        id: row.id,
-        service_type: row.service_type,
-        requested_start: row.requested_start,
-        requested_end: row.requested_end,
-        status: row.status,
-      }))
-
-    const { data: biz } = await supabaseAdmin
-      .from('business_settings')
-      .select('business_name, contact_phone, timezone')
-      .eq('stylist_id', stylistId)
-      .maybeSingle()
+      .map((row) => {
+        const item = {
+          id: row.id,
+          service_type: row.service_type,
+          requested_start: row.requested_start,
+          requested_end: row.requested_end,
+          status: row.status,
+        }
+        if (row.status === 'awaiting_deposit') {
+          item.deposit = {
+            ...publicDeposit({
+              requestId: row.id, bookingCode: inputCode, salonName: biz?.business_name || stylistRow?.name || '',
+              mode: row.deposit_mode || depSettings.mode, amountCents: row.deposit_amount_cents,
+              percent: depSettings.percent, refundHours: depSettings.refundHours, consentedAt: row.deposit_consented_at,
+            }),
+            // The salon's payment page is only handed out once the customer has agreed.
+            link: row.deposit_consented_at ? depSettings.link || null : null,
+          }
+        }
+        return item
+      })
 
     return Response.json({
       appointments,
