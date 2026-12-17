@@ -4,6 +4,7 @@ import { deleteCalendarEvent } from '@/lib/google-calendar'
 import { sendEmail } from '@/lib/resend-client'
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
 import { normalizeBookingCode, extractBookingCode, codesMatch } from '@/lib/booking-code'
+import { redactCardNumbers } from '@/lib/redact'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,7 +21,7 @@ export async function POST(req) {
     const { requestId, phone, bookingCode, reason } = await req.json()
     const normalized = normalizeUsPhone(phone)
     const inputCode = normalizeBookingCode(bookingCode)
-    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 300) : ''
+    const cleanReason = typeof reason === 'string' ? redactCardNumbers(reason.trim().slice(0, 300)) : ''
 
     if (!UUID_RE.test(String(requestId || '')) || !normalized) {
       return Response.json({ error: 'Invalid request.' }, { status: 400 })
@@ -73,9 +74,9 @@ export async function POST(req) {
     // the owner twice.
     const { data: cancelled, error: updateErr } = await supabaseAdmin
       .from('appointment_requests')
-      .update({ status: 'cancelled' })
+      .update({ status: 'cancelled', cancel_reason: cleanReason || null })
       .eq('id', requestId)
-      .in('status', ['pending', 'confirmed'])
+      .in('status', ['pending', 'confirmed', 'awaiting_deposit'])
       .select('id')
       .maybeSingle()
 
