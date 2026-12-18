@@ -532,6 +532,31 @@ function HomeContent() {
         </div>
       </section>
 
+      <section className="py-24 px-6">
+        <div className="max-w-3xl mx-auto text-center">
+          <h2 className="text-3xl font-bold tracking-tight mb-4">Smart no-show protection</h2>
+          <p className="text-zinc-500 mb-10">
+            Ask for a deposit or a card on file, only from the clients you choose. You set the rules and the amount,
+            and the money goes straight to you. Veloceia never touches your clients&apos; cards or your money.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3 text-left">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-5">
+              <p className="font-semibold mb-1">Your rules</p>
+              <p className="text-sm text-zinc-500">New clients, repeat no-shows, long services or weekends. You pick, and everything is based on your own booking history.</p>
+            </div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-5">
+              <p className="font-semibold mb-1">Your money</p>
+              <p className="text-sm text-zinc-500">Clients pay a deposit or save a card on your own payment page. Nothing passes through Veloceia.</p>
+            </div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-5">
+              <p className="font-semibold mb-1">Your decision</p>
+              <p className="text-sm text-zinc-500">Nothing is ever charged automatically. You mark a no-show and choose what to do. Veloceia keeps the record of what your client agreed to.</p>
+            </div>
+          </div>
+          <p className="mt-6 text-xs text-zinc-400">Included on every plan.</p>
+        </div>
+      </section>
+
       <section className="bg-zinc-50 py-24 px-6 border-y border-zinc-100">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-16">
