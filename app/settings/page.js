@@ -141,6 +141,7 @@ function SettingsContent() {
   const [recent, setRecent] = useState([])
   const [ownerAgree, setOwnerAgree] = useState(false)
   const [noShowBusy, setNoShowBusy] = useState(null)
+  const [depositRefs, setDepositRefs] = useState({})
   const [cancellingId, setCancellingId] = useState(null)
   const [showAllUpcoming, setShowAllUpcoming] = useState(false)
   const [manualTimes, setManualTimes] = useState({})
@@ -493,7 +494,7 @@ function SettingsContent() {
     }
   }
 
-  const handleConfirmRequest = async (requestId, action, force = false) => {
+  const handleConfirmRequest = async (requestId, action, force = false, depositResolution = undefined) => {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) return
 
@@ -507,6 +508,8 @@ function SettingsContent() {
         manualTime: manual?.time || undefined,
         manualDurationMin: manual?.duration || undefined,
         overrideConflict: force,
+        depositResolution,
+        depositReference: depositResolution === 'received' ? (depositRefs[requestId] || '').trim() || undefined : undefined,
       }),
     })
     const data = await res.json()
@@ -541,7 +544,20 @@ function SettingsContent() {
     if (!value) return ''
     const d = new Date(value)
     if (isNaN(d.getTime())) return value
-    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    // Always the salon's own time zone, so it matches the date/time boxes and what the client picked.
+    return d.toLocaleString('en-US', { timeZone: form.timezone || 'America/New_York', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  }
+
+  // One-line record of what the owner did about a deposit / saved card (shown in the booking lists).
+  const depositTag = (b) => {
+    if (!b?.deposit_mode || !b.deposit_confirmed_at) return ''
+    const card = b.deposit_mode === 'card_on_file'
+    const what = b.deposit_resolution === 'waived'
+      ? (card ? 'Card requirement waived' : 'Deposit waived')
+      : b.deposit_resolution === 'received'
+        ? (card ? 'Card saved (you confirmed)' : 'Deposit received (you confirmed)')
+        : (card ? 'Card confirmed' : 'Deposit confirmed')
+    return `${what} · ${formatEventTime(b.deposit_confirmed_at)}${b.deposit_reference ? ` · ref ${b.deposit_reference}` : ''}`
   }
 
   const timesOverlap = (a, b) => {
@@ -633,7 +649,10 @@ function SettingsContent() {
                         {r.deposit_consented_at
                           ? `The client agreed to your rules ${formatEventTime(r.deposit_consented_at)} and was sent to your payment page. `
                           : 'The client has not agreed to your rules yet. '}
-                        Confirm once you have seen the {r.deposit_mode === 'card_on_file' ? 'saved card' : 'deposit'} in your own payment system, or confirm anyway to waive it.
+                        {(() => {
+                          const code = (String(r.notes || '').match(/\[Code:([A-Z0-9]{4,10})\]/i) || [])[1]
+                          return <>Open your own payment system and check the {r.deposit_mode === 'card_on_file' ? 'saved card' : 'deposit'}{r.phone_number ? <> (phone <strong>{r.phone_number}</strong></> : null}{code ? <>, booking code <strong>{code.toUpperCase()}</strong></> : null}{r.phone_number ? ')' : ''}. Then choose &quot;{r.deposit_mode === 'card_on_file' ? 'Card saved' : 'Deposit received'}&quot;, or waive it for this client. </>
+                        })()}
                         {r.deposit_consented_at && (
                           <button onClick={() => downloadEvidence(r.id)} className="ml-2 underline hover:text-oxblood">Download evidence</button>
                         )}
@@ -693,6 +712,34 @@ function SettingsContent() {
                         ⚠️ This overlaps with existing appointments on your calendar (limit: {maxConcurrentSetting}).
                       </div>
                     )}
+                    {r.status === 'awaiting_deposit' ? (
+                      <div className="mt-2.5 space-y-2">
+                        <input
+                          type="text" maxLength={60}
+                          placeholder="Payment reference (optional, e.g. last digits of the transaction ID, never a card number)"
+                          className="w-full rounded-md border border-line px-2.5 py-1.5 text-[12.5px]"
+                          value={depositRefs[r.id] || ''}
+                          onChange={e => setDepositRefs(prev => ({ ...prev, [r.id]: e.target.value }))}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => handleConfirmRequest(r.id, 'confirm', conflicts[r.id], 'received')}
+                            disabled={!manualTimes[r.id]?.date || !manualTimes[r.id]?.time}
+                            className={`min-w-[160px] flex-1 rounded-md py-1.5 text-[12.5px] font-semibold text-white transition disabled:opacity-50 disabled:pointer-events-none ${conflicts[r.id] ? 'bg-oxblood hover:bg-oxblood-dark' : 'bg-sage hover:bg-sage-dark'}`}
+                          >
+                            {conflicts[r.id] ? 'Book anyway — ' : ''}{r.deposit_mode === 'card_on_file' ? 'Card saved — confirm' : 'Deposit received — confirm'}
+                          </button>
+                          <button
+                            onClick={() => handleConfirmRequest(r.id, 'confirm', conflicts[r.id], 'waived')}
+                            disabled={!manualTimes[r.id]?.date || !manualTimes[r.id]?.time}
+                            className="min-w-[120px] flex-1 rounded-md border border-line bg-white py-1.5 text-[12.5px] font-semibold text-ink hover:bg-porcelain transition disabled:opacity-50 disabled:pointer-events-none"
+                          >
+                            Waive &amp; confirm
+                          </button>
+                          <button onClick={() => handleConfirmRequest(r.id, 'decline')} className="rounded-md border border-line bg-white px-4 py-1.5 text-[12.5px] font-semibold text-ink hover:bg-porcelain transition">Decline</button>
+                        </div>
+                      </div>
+                    ) : (
                     <div className="mt-2.5 flex gap-2">
                       <button
                         onClick={() => handleConfirmRequest(r.id, 'confirm', conflicts[r.id])}
@@ -703,6 +750,7 @@ function SettingsContent() {
                       </button>
                       <button onClick={() => handleConfirmRequest(r.id, 'decline')} className="flex-1 rounded-md border border-line bg-white py-1.5 text-[12.5px] font-semibold text-ink hover:bg-porcelain transition">Decline</button>
                     </div>
+                    )}
                   </div>
                 )
               })}
@@ -753,6 +801,12 @@ function SettingsContent() {
                             {cancellingId === b.id ? 'Cancelling…' : 'Cancel'}
                           </button>
                         </div>
+                        {depositTag(b) && (
+                          <p className="mt-1 text-[12px] text-mute">
+                            💵 {depositTag(b)}
+                            <button onClick={() => downloadEvidence(b.id)} className="ml-2 underline hover:text-ink">Download evidence</button>
+                          </p>
+                        )}
                         {b.calendar_state === 'missing' && (
                           <p className="mt-1 text-[12px] text-ink">
                             ⚠️ No longer on your Google Calendar, and the customer has not been told. Cancel it here to text them, or re-add the event if it was deleted by mistake.
@@ -804,6 +858,7 @@ function SettingsContent() {
                         </button>
                       )}
                     </div>
+                    {depositTag(b) && <p className="mt-1 text-[12px] text-mute">💵 {depositTag(b)}</p>}
                     {b.status === 'no_show' && b.deposit_mode && (
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-mute">
                         {b.decision ? (
