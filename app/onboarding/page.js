@@ -110,6 +110,7 @@ function OnboardingContent() {
       setStep(wanted >= 1 && wanted <= 4 && (hasDetails || wanted === 1) ? wanted : hasDetails ? 2 : 1)
       const cal = searchParams.get('calendar')
       if (cal === 'connected') setCalendarNote('✅ Google Calendar connected.' + (unlockMessage(searchParams.get('unlock')) ? ' ' + unlockMessage(searchParams.get('unlock')) : ''))
+      else if (cal === 'missing_scopes') setCalendarNote('Calendar access is incomplete. Please reconnect and allow both requested Google Calendar permissions: view and manage calendar events, and view free/busy information.')
       else if (cal) setCalendarNote('Calendar connection did not finish — you can try again from here or later in Settings.')
       setLoading(false)
     })()
