@@ -5,6 +5,8 @@ import { sendSms } from '@/lib/send-sms'
 import { checkBookingCapacity } from '@/lib/booking-capacity'
 import { confirmationText, declineText } from '@/lib/sms-templates'
 import { stripBookingCode } from '@/lib/booking-code'
+import { writeAudit } from '@/lib/audit-log'
+import { redactCardNumbers } from '@/lib/redact'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +38,7 @@ export async function POST(req) {
     return Response.json({ error: 'Account not found' }, { status: 404 })
   }
 
-  const { requestId, action, manualDate, manualTime, manualDurationMin, overrideConflict } = await req.json()
+  const { requestId, action, manualDate, manualTime, manualDurationMin, overrideConflict, depositResolution, depositReference } = await req.json()
   if (!requestId || !['confirm', 'decline'].includes(action)) {
     return Response.json({ error: 'Invalid parameters' }, { status: 400 })
   }
@@ -52,6 +54,16 @@ export async function POST(req) {
   if (reqRow.status && !['pending', 'awaiting_deposit'].includes(reqRow.status)) {
     return Response.json({ error: 'This request has already been handled.' }, { status: 409 })
   }
+
+  // Confirming a held booking must say what happened with the deposit / card, so the record
+  // can later tell "paid" from "waived". The system cannot see the payment itself.
+  const heldForDeposit = reqRow.status === 'awaiting_deposit'
+  if (action === 'confirm' && heldForDeposit && !['received', 'waived'].includes(depositResolution)) {
+    return Response.json({ error: 'Please choose "received" (you saw it in your payment system) or "waive".' }, { status: 400 })
+  }
+  const cleanReference = depositResolution === 'received'
+    ? redactCardNumbers(String(depositReference || '').trim().slice(0, 60)) || null
+    : null
 
   const { data: biz } = await supabaseAdmin
     .from('business_settings')
@@ -166,10 +178,21 @@ export async function POST(req) {
         status: 'confirmed',
         requested_start: startISO,
         requested_end: endISO,
-        ...(reqRow.status === 'awaiting_deposit' ? { deposit_confirmed_at: new Date().toISOString() } : {}),
+        ...(heldForDeposit ? { deposit_confirmed_at: new Date().toISOString(), deposit_resolution: depositResolution, deposit_reference: cleanReference } : {}),
         ...(createdEvent?.id ? { google_event_id: createdEvent.id } : {}),
       })
       .eq('id', requestId)
+
+    // Evidence: what the owner said about the deposit / card when confirming.
+    if (heldForDeposit) {
+      await writeAudit(supabaseAdmin, req, {
+        stylistId: stylist.id, requestId, phone: reqRow.phone_number, actor: 'owner',
+        eventType: depositResolution === 'waived'
+          ? 'deposit_waived_and_confirmed'
+          : reqRow.deposit_mode === 'card_on_file' ? 'card_saved_confirmed' : 'deposit_received_confirmed',
+        details: { mode: reqRow.deposit_mode, amount_cents: reqRow.deposit_amount_cents ?? null, resolution: depositResolution, reference: cleanReference },
+      }).catch((e) => console.error('[confirm] audit write failed:', e))
+    }
 
     let customerName = null
     if (reqRow.client_id) {
