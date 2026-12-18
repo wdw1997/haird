@@ -137,6 +137,11 @@ function DepositCard({ stylistId, phone, deposit, initialLink = null }) {
       >
         {loading ? 'One moment...' : link ? "Open the salon's payment page" : deposit.button}
       </button>
+      {deposit.mode !== 'card_on_file' && deposit.booking_code && (
+        <div style={{ marginTop: 8, fontSize: 12, color: '#92400e' }}>
+          If the payment page asks for a booking code, enter <strong style={{ letterSpacing: 1 }}>{deposit.booking_code}</strong>. It helps the salon match your payment.
+        </div>
+      )}
       {link && <div style={{ marginTop: 8, fontSize: 12 }}>{afterText} The payment page opens in a new tab. If nothing opened, use the button above.</div>}
       {err && <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 13 }}>{err}</div>}
     </div>
