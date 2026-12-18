@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase-client'
 import Link from 'next/link'
+import { formatCents, DEPOSIT_REASON_LABELS, OWNER_AGREEMENT_TEXT } from '@/lib/deposit'
 import { useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
 
@@ -113,6 +114,9 @@ function SettingsContent() {
     business_hours_text: '', services_text: '',
     booking_mode: 'ai_collect_manual_confirm', min_advance_hours: 24,
     max_concurrent_bookings: 1,
+    deposit_enabled: false, deposit_mode: 'prepay', deposit_percent: 30, deposit_refund_hours: 24, deposit_payment_link: '',
+    deposit_trigger_no_show: true, deposit_no_show_threshold: 1, deposit_trigger_new_client: false,
+    deposit_trigger_long_service: false, deposit_long_service_minutes: 90, deposit_trigger_weekend: false, deposit_owner_agreed_at: null,
     cancellation_policy: '', available_slots_text: '',
     tone: 'friendly', use_emoji: false,
     timezone: 'America/New_York',
@@ -134,6 +138,9 @@ function SettingsContent() {
 
   const [pendingRequests, setPendingRequests] = useState([])
   const [upcoming, setUpcoming] = useState([])
+  const [recent, setRecent] = useState([])
+  const [ownerAgree, setOwnerAgree] = useState(false)
+  const [noShowBusy, setNoShowBusy] = useState(null)
   const [cancellingId, setCancellingId] = useState(null)
   const [showAllUpcoming, setShowAllUpcoming] = useState(false)
   const [manualTimes, setManualTimes] = useState({})
@@ -160,6 +167,18 @@ function SettingsContent() {
           booking_mode: biz.booking_mode || 'ai_collect_manual_confirm',
           min_advance_hours: biz.min_advance_hours || 24,
           max_concurrent_bookings: Math.max(1, Number(biz.max_concurrent_bookings) || 1),
+          deposit_enabled: !!biz.deposit_enabled,
+          deposit_mode: biz.deposit_mode === 'card_on_file' ? 'card_on_file' : 'prepay',
+          deposit_percent: biz.deposit_percent || 30,
+          deposit_refund_hours: biz.deposit_refund_hours || 24,
+          deposit_payment_link: biz.deposit_payment_link || '',
+          deposit_trigger_no_show: biz.deposit_trigger_no_show !== false,
+          deposit_no_show_threshold: biz.deposit_no_show_threshold || 1,
+          deposit_trigger_new_client: !!biz.deposit_trigger_new_client,
+          deposit_trigger_long_service: !!biz.deposit_trigger_long_service,
+          deposit_long_service_minutes: biz.deposit_long_service_minutes || 90,
+          deposit_trigger_weekend: !!biz.deposit_trigger_weekend,
+          deposit_owner_agreed_at: biz.deposit_owner_agreed_at || null,
           cancellation_policy: biz.cancellation_policy || '',
           available_slots_text: biz.available_slots_text || '',
           tone: biz.tone || 'friendly',
@@ -171,7 +190,7 @@ function SettingsContent() {
       setSettingsLoaded(true)
 
       const { data: requests } = await supabase
-        .from('appointment_requests').select('*').eq('stylist_id', stylist.id).eq('status', 'pending')
+        .from('appointment_requests').select('*').eq('stylist_id', stylist.id).in('status', ['pending', 'awaiting_deposit'])
         .order('created_at', { ascending: false })
       setPendingRequests(requests || [])
       loadUpcoming()
@@ -223,6 +242,61 @@ function SettingsContent() {
     )
   }
 
+  const handleNoShow = async (requestId, action, decision) => {
+    if (action === 'mark' && !window.confirm('Mark this booking as a no-show? It is saved on your record for this client.')) return
+    setNoShowBusy(requestId)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const res = await fetch('/api/appointments/mark-no-show', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId, action, decision }),
+      })
+      const data = await res.json()
+      if (!res.ok) { alert(data.error || 'Could not save this.'); return }
+      await loadUpcoming()
+    } finally {
+      setNoShowBusy(null)
+    }
+  }
+
+  const downloadEvidence = async (requestId) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const res = await fetch(`/api/deposit/evidence?requestId=${encodeURIComponent(requestId)}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || 'Could not create the evidence record.'); return }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `evidence-${requestId}.txt`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      alert('Network error. Please try again.')
+    }
+  }
+
+  const recordOwnerAgreement = async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return null
+      const res = await fetch('/api/deposit/owner-agreement', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agreed: true }),
+      })
+      const data = await res.json()
+      return res.ok ? data.agreed_at : null
+    } catch {
+      return null
+    }
+  }
+
   const handleSave = async () => {
     setStatus('Saving...')
     const { data: { user } } = await supabase.auth.getUser()
@@ -259,6 +333,29 @@ function SettingsContent() {
     const cleanHoursText = parseBusinessHours(form.business_hours_text).trim()
     const cleanMaxConcurrent = Math.min(20, Math.max(1, Math.floor(Number(form.max_concurrent_bookings) || 1)))
 
+    // No-show protection: same limits as the database checks, so mistakes show up here first.
+    const clampInt = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt }
+    const depPercent = clampInt(form.deposit_percent, 20, 50, 30)
+    const depHours = clampInt(form.deposit_refund_hours, 1, 168, 24)
+    const depThreshold = clampInt(form.deposit_no_show_threshold, 1, 10, 1)
+    const depLongMinutes = clampInt(form.deposit_long_service_minutes, 30, 600, 90)
+    const depLink = String(form.deposit_payment_link || '').trim()
+    let depAgreedAt = form.deposit_owner_agreed_at || null
+    if (form.deposit_enabled) {
+      const p = Math.round(Number(form.deposit_percent))
+      if (!Number.isFinite(p) || p < 20 || p > 50) { setStatus('Error: the deposit must be between 20% and 50% of the service price.'); return }
+      if (!/^https:\/\/\S+$/i.test(depLink)) { setStatus('Error: add the https:// link to your own payment page.'); return }
+      if (!form.deposit_trigger_no_show && !form.deposit_trigger_new_client && !form.deposit_trigger_long_service && !form.deposit_trigger_weekend) {
+        setStatus('Error: choose at least one rule for who is asked.'); return
+      }
+      if (!depAgreedAt) {
+        if (!ownerAgree) { setStatus('Error: please tick the box to accept the no-show protection terms.'); return }
+        depAgreedAt = await recordOwnerAgreement()
+        if (!depAgreedAt) { setStatus('Error: could not record your agreement. Please try again.'); return }
+        setForm(f => ({ ...f, deposit_owner_agreed_at: depAgreedAt }))
+      }
+    }
+
     const { error } = await supabase.from('business_settings').upsert({
       stylist_id: stylist.id,
       business_name: form.business_name.trim(),
@@ -269,6 +366,18 @@ function SettingsContent() {
       booking_mode: form.booking_mode,
       min_advance_hours: Number(form.min_advance_hours) || 24,
       max_concurrent_bookings: cleanMaxConcurrent,
+      deposit_enabled: !!form.deposit_enabled,
+      deposit_mode: form.deposit_mode === 'card_on_file' ? 'card_on_file' : 'prepay',
+      deposit_percent: depPercent,
+      deposit_refund_hours: depHours,
+      deposit_payment_link: depLink || null,
+      deposit_trigger_no_show: !!form.deposit_trigger_no_show,
+      deposit_no_show_threshold: depThreshold,
+      deposit_trigger_new_client: !!form.deposit_trigger_new_client,
+      deposit_trigger_long_service: !!form.deposit_trigger_long_service,
+      deposit_long_service_minutes: depLongMinutes,
+      deposit_trigger_weekend: !!form.deposit_trigger_weekend,
+      deposit_owner_agreed_at: depAgreedAt,
       cancellation_policy: form.cancellation_policy,
       available_slots_text: form.available_slots_text,
       tone: form.tone,
@@ -339,7 +448,7 @@ function SettingsContent() {
         headers: { Authorization: `Bearer ${session.access_token}` },
       })
       const data = await res.json()
-      if (res.ok) setUpcoming(data.bookings || [])
+      if (res.ok) { setUpcoming(data.bookings || []); setRecent(data.recent || []) }
     } catch (err) {
       console.error('Could not load upcoming bookings:', err)
     }
@@ -517,6 +626,19 @@ function SettingsContent() {
                         ⚠️ Overlaps with {otherOverlaps} other pending request{otherOverlaps > 1 ? 's' : ''} (current concurrent setting: {maxConcurrentSetting}; approximate check). Confirming more than {maxConcurrentSetting} for the same time may exceed your capacity.
                       </div>
                     )}
+                    {r.status === 'awaiting_deposit' && (
+                      <div className="mb-2.5 rounded-md bg-brass/10 border border-brass/30 px-2.5 py-2 text-[12px] text-ink">
+                        💵 {r.deposit_mode === 'card_on_file' ? 'Card on file' : 'Deposit'} needed{r.deposit_amount_cents ? ` (${formatCents(r.deposit_amount_cents)})` : ''}
+                        {r.deposit_reason ? ` — ${String(r.deposit_reason).split(',').map(x => DEPOSIT_REASON_LABELS[x] || x).join(', ')}` : ''}.{' '}
+                        {r.deposit_consented_at
+                          ? `The client agreed to your rules ${formatEventTime(r.deposit_consented_at)} and was sent to your payment page. `
+                          : 'The client has not agreed to your rules yet. '}
+                        Confirm once you have seen the {r.deposit_mode === 'card_on_file' ? 'saved card' : 'deposit'} in your own payment system, or confirm anyway to waive it.
+                        {r.deposit_consented_at && (
+                          <button onClick={() => downloadEvidence(r.id)} className="ml-2 underline hover:text-oxblood">Download evidence</button>
+                        )}
+                      </div>
+                    )}
                     {r.source === 'callback' && (
                       <div className="mb-1.5 inline-block rounded-md bg-brass/10 border border-brass/30 px-2 py-0.5 text-[11.5px] font-semibold text-ink">
                         📞 Callback request — call them, agree a time, then enter it below
@@ -652,7 +774,61 @@ function SettingsContent() {
             </div>
           )
         })()}
-        {pendingRequests.length === 0 && upcoming.length === 0 && (
+        {recent.length > 0 && (
+          <div className="rounded-xl border border-line bg-white p-5">
+            <h2 className="font-display text-[15px] font-semibold text-ink">🕑 Recent bookings (last 14 days)</h2>
+            <p className="mt-1 mb-3 text-[12px] text-mute">
+              Did someone not come? Mark it so it is on record. You decide what to do about it; nothing is ever charged automatically.
+            </p>
+            <div className="divide-y divide-line rounded-lg border border-line">
+              {recent.map(b => {
+                const tz = form.timezone || 'America/New_York'
+                const when = new Date(b.requested_start).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                const decisionLabels = { kept_deposit: 'Kept the deposit', refunded_deposit: 'Refunded the deposit', charged_card: 'Charged the card (in your own system)', waived: 'Waived' }
+                const options = b.deposit_mode === 'card_on_file' ? ['charged_card', 'waived'] : ['kept_deposit', 'refunded_deposit', 'waived']
+                return (
+                  <div key={b.id} className="px-3 py-2.5 text-[13px]">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="min-w-0 truncate text-ink">
+                        <span className="font-semibold">{when}</span>
+                        <span className="text-mute"> · {b.customer_name || b.phone_number}{b.service_type ? ` · ${b.service_type}` : ''}</span>
+                        {b.status === 'no_show' && <span className="ml-2 rounded bg-oxblood/10 px-1.5 py-0.5 text-[11px] font-semibold text-oxblood">No-show</span>}
+                      </p>
+                      {b.status === 'confirmed' ? (
+                        <button onClick={() => handleNoShow(b.id, 'mark')} disabled={noShowBusy === b.id} className="shrink-0 text-[12.5px] font-semibold text-oxblood hover:underline disabled:opacity-50">
+                          Mark as no-show
+                        </button>
+                      ) : (
+                        <button onClick={() => handleNoShow(b.id, 'undo')} disabled={noShowBusy === b.id} className="shrink-0 text-[12.5px] text-mute underline hover:text-ink disabled:opacity-50">
+                          Undo
+                        </button>
+                      )}
+                    </div>
+                    {b.status === 'no_show' && b.deposit_mode && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-mute">
+                        {b.decision ? (
+                          <span>Your decision: <strong className="text-ink">{decisionLabels[b.decision] || b.decision}</strong></span>
+                        ) : (
+                          <>
+                            <span>What did you decide?</span>
+                            {options.map(d => (
+                              <button key={d} onClick={() => handleNoShow(b.id, 'decision', d)} disabled={noShowBusy === b.id}
+                                className="rounded-md border border-line bg-white px-2 py-1 text-[12px] font-semibold text-ink hover:bg-porcelain disabled:opacity-50">
+                                {decisionLabels[d]}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        <button onClick={() => downloadEvidence(b.id)} className="underline hover:text-ink">Download evidence</button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        {pendingRequests.length === 0 && upcoming.length === 0 && recent.length === 0 && (
           <p className="py-8 text-center text-[13.5px] text-mute">No pending requests or upcoming bookings right now.</p>
         )}
             </div>
@@ -857,6 +1033,98 @@ function SettingsContent() {
                   <label className={label}>Cancellation policy</label>
                   <textarea className={`${input} h-20`} placeholder="e.g. 50% fee for cancellations within 24 hours" value={form.cancellation_policy} onChange={e => setForm({ ...form, cancellation_policy: e.target.value })} />
                 </div>
+              </div>
+
+              <div className="border-t border-line pt-6 space-y-4">
+                <h3 className={sectionTitle}>No-show protection</h3>
+                <p className={helper}>
+                  Ask for a deposit or a card on file, only from the clients your rules pick. You set the rules and the amount.
+                  The money and the cards stay with you: clients pay or save a card on your own payment page, and Veloceia never receives, holds or charges anything.
+                </p>
+                <label className="flex items-center gap-2 text-[14px] text-ink">
+                  <input type="checkbox" checked={!!form.deposit_enabled} onChange={e => setForm({ ...form, deposit_enabled: e.target.checked })} />
+                  Turn on no-show protection
+                </label>
+
+                {form.deposit_enabled && (
+                  <div className="space-y-4 rounded-xl border border-line bg-white p-4">
+                    <div>
+                      <label className={label}>What do you ask for?</label>
+                      <select className={input} value={form.deposit_mode} onChange={e => setForm({ ...form, deposit_mode: e.target.value })}>
+                        <option value="prepay">A deposit, paid in advance</option>
+                        <option value="card_on_file">A card on file (nothing charged today)</option>
+                      </select>
+                      <p className={`${helper} mt-1`}>
+                        {form.deposit_mode === 'card_on_file'
+                          ? 'You need a page from your own system where a client can save a card (for example in Square or another booking system). Salons that only have a Stripe account usually can only use the deposit option.'
+                          : 'Clients pay the deposit through a payment link from your own account (Stripe, Square, PayPal...). It is deducted from their bill at the visit.'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className={label}>{form.deposit_mode === 'card_on_file' ? 'Link to your page for saving a card' : 'Link to your payment page'}</label>
+                      <input className={input} placeholder="https://" value={form.deposit_payment_link} onChange={e => setForm({ ...form, deposit_payment_link: e.target.value })} />
+                      <p className={`${helper} mt-1`}>Must start with https:// and be your own page. Clients only see it after they agree to your rules.</p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className={label}>Amount (% of the service price)</label>
+                        <input type="number" min="20" max="50" className={input} value={form.deposit_percent} onChange={e => setForm({ ...form, deposit_percent: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className={label}>Free to cancel up to (hours before)</label>
+                        <input type="number" min="1" max="168" className={input} value={form.deposit_refund_hours} onChange={e => setForm({ ...form, deposit_refund_hours: e.target.value })} />
+                      </div>
+                    </div>
+                    <p className={helper}>
+                      Between 20% and 50%, and never more than the service price. The safest amount is a fair estimate of what a missed appointment really costs you.
+                      {(() => {
+                        const pct = Math.round(Number(form.deposit_percent))
+                        const sample = services.find(s => s.name.trim() && Number(s.price) > 0)
+                        if (!sample || !Number.isFinite(pct) || pct < 20 || pct > 50) return ''
+                        return ` Example: ${sample.name.trim()} ($${Number(sample.price)}) would ask for ${formatCents(Math.round(Number(sample.price) * pct))}.`
+                      })()}
+                    </p>
+
+                    <div>
+                      <label className={label}>Who is asked? (any of these)</label>
+                      <div className="space-y-2 text-[13.5px] text-ink">
+                        <label className="flex items-center gap-2 flex-wrap">
+                          <input type="checkbox" checked={!!form.deposit_trigger_no_show} onChange={e => setForm({ ...form, deposit_trigger_no_show: e.target.checked })} />
+                          Clients with
+                          <input type="number" min="1" max="10" className={`${input} !w-16 !py-1`} value={form.deposit_no_show_threshold} onChange={e => setForm({ ...form, deposit_no_show_threshold: e.target.value })} />
+                          or more no-shows with you
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={!!form.deposit_trigger_new_client} onChange={e => setForm({ ...form, deposit_trigger_new_client: e.target.checked })} />
+                          New clients (first booking with you)
+                        </label>
+                        <label className="flex items-center gap-2 flex-wrap">
+                          <input type="checkbox" checked={!!form.deposit_trigger_long_service} onChange={e => setForm({ ...form, deposit_trigger_long_service: e.target.checked })} />
+                          Services longer than
+                          <input type="number" min="30" max="600" className={`${input} !w-20 !py-1`} value={form.deposit_long_service_minutes} onChange={e => setForm({ ...form, deposit_long_service_minutes: e.target.value })} />
+                          minutes
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={!!form.deposit_trigger_weekend} onChange={e => setForm({ ...form, deposit_trigger_weekend: e.target.checked })} />
+                          Weekend appointments (Friday to Sunday)
+                        </label>
+                      </div>
+                      <p className={`${helper} mt-1`}>These rules only use your own booking history and the booking itself, never a guess about the person.</p>
+                    </div>
+
+                    {form.deposit_owner_agreed_at ? (
+                      <p className={helper}>You accepted the no-show protection terms on {formatEventTime(form.deposit_owner_agreed_at)}.</p>
+                    ) : (
+                      <label className="flex items-start gap-2 rounded-lg border border-brass/40 bg-brass/5 p-3 text-[12.5px] text-ink">
+                        <input type="checkbox" className="mt-0.5" checked={ownerAgree} onChange={e => setOwnerAgree(e.target.checked)} />
+                        <span>{OWNER_AGREEMENT_TEXT}</span>
+                      </label>
+                    )}
+                    <p className={helper}>Nothing is ever charged automatically. When a client does not come, you mark it yourself and decide what to do.</p>
+                  </div>
+                )}
               </div>
 
               <div className="border-t border-line pt-6 space-y-4">
