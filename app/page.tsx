@@ -61,6 +61,7 @@ function HomeContent() {
       connected: '✅ Google Calendar connected successfully',
       cancelled: 'Authorization cancelled',
       no_refresh_token: '⚠️ No valid authorization received. Please reconnect (if you\'ve authorized before, revoke access in your Google account permissions and try again).',
+      missing_scopes: '⚠️ Calendar access is incomplete. Please reconnect and allow both requested Google Calendar permissions: view and manage calendar events, and view free/busy information.',
       save_failed: '❌ Failed to save authorization. Please try again or contact support.',
       error: '❌ Connection failed. Please try again.',
     }
