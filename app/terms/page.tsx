@@ -6,7 +6,7 @@ export default function TermsPage() {
         <Link href="/" className="text-sm font-medium text-zinc-400 hover:text-black mb-8 inline-block">← Back to Home</Link>
         <h1 className="text-3xl font-bold mb-8">Terms of Service</h1>
         <div className="prose prose-zinc text-zinc-600 space-y-6">
-          <p>Last updated: December 16, 2026</p>
+          <p>Last updated: December 17, 2026</p>
           <p>Welcome to Veloceia. This website and the Veloceia services are operated and legally owned by Xinwei (Tongxiang) E-Commerce Co., Ltd. (the "Company," "we," "us," or "our").</p>
           <h2 className="text-xl font-semibold text-black mt-8">1. Acceptance of Terms</h2>
           <p>By accessing and using Veloceia (the "Service"), you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the Service.</p>
@@ -25,10 +25,16 @@ export default function TermsPage() {
           <p><strong>Opt-out and help.</strong> You can opt out at any time by replying STOP to any message; you will receive one confirmation and no further messages. Reply HELP for help, or contact us at support@veloceia.com. Carriers are not liable for delayed or undelivered messages.</p>
           <p><strong>Privacy.</strong> See our <Link href="/privacy" className="underline">Privacy Policy</Link>. We do not share mobile information or text messaging consent with third parties or affiliates for marketing or promotional purposes.</p>
 
-          <h2 className="text-xl font-semibold text-black mt-8">5. Contact Information</h2>
+          <h2 className="text-xl font-semibold text-black mt-8">5. No-Show Protection (Deposits and Cards on File)</h2>
+          <p>Salons can choose to ask some clients for a deposit, or to save a card on file, when they book. This is an agreement between the salon and its client. Veloceia does not receive, hold, charge or refund any money, does not see or store card numbers, and is not a party to any deposit or charge. Payments and card storage take place on the salon&apos;s own payment page, operated by the salon&apos;s payment provider.</p>
+          <p>The salon decides which clients are asked, the amount (within the limits the Service allows, currently 20% to 50% of the service price), the free-cancellation window, and what to do when a client does not attend. Veloceia never charges a client automatically.</p>
+          <p>If you are a salon using this feature, you agree that: (a) you alone decide whether to keep, charge, refund or waive each amount; (b) you are responsible for complying with the laws that apply to your business and for the amounts you choose; (c) you are responsible for any chargebacks, bank fees and refund claims relating to payments you collect; (d) your own payment page must show your clients the same authorization wording that our booking page shows; and (e) you will indemnify Veloceia against claims arising from the deposits and charges you choose to collect.</p>
+          <p>Veloceia keeps a record of what a client agreed to (the date and time, the wording shown, the booking, and technical information such as IP address and browser type) and of the decisions a salon records, so that the salon can show them to its bank or payment provider. Keeping these records does not make Veloceia responsible for any payment.</p>
+
+          <h2 className="text-xl font-semibold text-black mt-8">6. Contact Information</h2>
           <p>If you have any questions about these Terms, please contact us at <strong>support@veloceia.com</strong>.</p>
 
-          <h2 className="text-xl font-semibold text-black mt-8">6. Company Information</h2>
+          <h2 className="text-xl font-semibold text-black mt-8">7. Company Information</h2>
           <p>
             Xinwei (Tongxiang) E-Commerce Co., Ltd. (operating as Veloceia)<br />
             No. 55 Xujiahuan, Jinniu Sector, Wuzhen,<br />
