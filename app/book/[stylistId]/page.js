@@ -78,6 +78,71 @@ function ContactFields({ contact, setContact }) {
   )
 }
 
+function DepositCard({ stylistId, phone, deposit, initialLink = null }) {
+  const [agreed, setAgreed] = useState(false)
+  const [link, setLink] = useState(initialLink)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const alreadyAgreed = !!deposit.consented_at || !!link
+
+  const openPayment = (url) => { window.open(url, '_blank', 'noopener,noreferrer') }
+
+  const proceed = async () => {
+    setErr('')
+    if (link) { openPayment(link); return }
+    if (!agreed) return
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/book/${stylistId}/deposit-consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: deposit.request_id, phone, bookingCode: deposit.booking_code,
+          agreed: true, checkbox: deposit.checkbox,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) setErr(data.error || 'Something went wrong. Please try again.')
+      else { setLink(data.link); openPayment(data.link) }
+    } catch {
+      setErr('Network error. Please try again.')
+    }
+    setLoading(false)
+  }
+
+  const afterText = deposit.mode === 'card_on_file'
+    ? 'Once your card is saved, the salon will confirm your booking.'
+    : 'Once the deposit is paid, the salon will confirm your booking.'
+
+  return (
+    <div style={{ marginTop: 10, padding: 14, borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', textAlign: 'left', fontSize: 13, color: '#78350f', lineHeight: 1.45 }}>
+      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>{deposit.title}</div>
+      <div>{deposit.summary}</div>
+      {!alreadyAgreed && (
+        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 10, cursor: 'pointer', color: '#451a03' }}>
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} style={{ marginTop: 3 }} />
+          <span>{deposit.checkbox}</span>
+        </label>
+      )}
+      {alreadyAgreed && (
+        <div style={{ marginTop: 8, fontSize: 12, color: '#92400e' }}>
+          You agreed to these terms{deposit.consented_at ? ` on ${new Date(deposit.consented_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}.
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={proceed}
+        disabled={loading || (!alreadyAgreed && !agreed)}
+        style={{ marginTop: 10, width: '100%', padding: '10px 12px', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, color: 'white', background: loading || (!alreadyAgreed && !agreed) ? '#d1d5db' : '#111', cursor: loading || (!alreadyAgreed && !agreed) ? 'not-allowed' : 'pointer' }}
+      >
+        {loading ? 'One moment...' : link ? "Open the salon's payment page" : deposit.button}
+      </button>
+      {link && <div style={{ marginTop: 8, fontSize: 12 }}>{afterText} The payment page opens in a new tab. If nothing opened, use the button above.</div>}
+      {err && <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 13 }}>{err}</div>}
+    </div>
+  )
+}
+
 function ChatBox({ stylistId, biz, contact, setContact }) {
   const [sessionId] = useState(() => crypto.randomUUID())
   const [started, setStarted] = useState(false)
@@ -117,8 +182,8 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
         if (res.status === 403) setUnavailable(true)
         setMessages(prev => [...prev, { role: 'system', text: data.message || data.error || 'Something went wrong. Please try again.' }])
       } else {
-        setMessages(prev => [...prev, { role: 'assistant', text: data.reply }])
-        if (data.requested) setRequested(data.confirmed ? 'confirmed' : true)
+        setMessages(prev => [...prev, { role: 'assistant', text: data.reply, deposit: data.deposit || null }])
+        if (data.requested) setRequested(data.deposit ? 'deposit' : data.confirmed ? 'confirmed' : true)
       }
     } catch {
       setMessages(prev => [...prev, { role: 'system', text: 'Something went wrong. Please try again.' }])
@@ -144,13 +209,18 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
     <>
       <div style={{ height: 320, overflowY: 'auto', border: '1px solid #eee', borderRadius: 10, padding: 12, background: '#fafafa' }}>
         {messages.map((m, i) => (
-          <div key={i} style={{ display: 'flex', justifyContent: m.role === 'customer' ? 'flex-end' : 'flex-start', marginBottom: 8 }}>
+          <div key={i} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: m.role === 'customer' ? 'flex-end' : 'flex-start', marginBottom: 8 }}>
             <div style={{
               maxWidth: '80%', padding: '8px 12px', borderRadius: 14, fontSize: 14, lineHeight: 1.4,
               background: m.role === 'customer' ? '#2563eb' : m.role === 'system' ? '#fef3c7' : 'white',
               color: m.role === 'customer' ? 'white' : m.role === 'system' ? '#92400e' : '#111',
               border: m.role === 'assistant' ? '1px solid #e5e5e5' : 'none',
             }}>{m.text}</div>
+            {m.deposit && (
+              <div style={{ width: '100%' }}>
+                <DepositCard stylistId={stylistId} phone={contact.phone} deposit={m.deposit} />
+              </div>
+            )}
           </div>
         ))}
         {sending && <div style={{ color: '#999', fontSize: 13 }}>Typing...</div>}
@@ -158,7 +228,9 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
       </div>
       {requested && (
         <p style={{ fontSize: 13, color: '#166534', background: '#f0fdf4', borderRadius: 8, padding: '8px 12px', margin: '10px 0 0' }}>
-          {requested === 'confirmed'
+          {requested === 'deposit'
+            ? `✅ Request received. Please finish the step in the box above so ${biz?.business_name || 'the salon'} can confirm it.`
+            : requested === 'confirmed'
             ? `✅ Booked with ${biz?.business_name || 'the salon'}.${biz?.can_text ? ' A confirmation text is on its way.' : ''}`
             : <>✅ Request sent. {biz?.business_name || 'The salon'} {biz?.can_text ? "will text you once it's confirmed." : 'will contact you to confirm.'}</>}
         </p>
@@ -178,6 +250,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
           Send
         </button>
       </div>
+      <p style={{ fontSize: 11, color: '#999', margin: '6px 2px 0' }}>Never type card numbers or other payment details here.</p>
     </>
   )
 }
@@ -227,6 +300,7 @@ function ManageBookingModal({ stylistId, biz }) {
   const [bookings, setBookings] = useState(null)
   const [salonInfo, setSalonInfo] = useState(null)
   const [cancellingId, setCancellingId] = useState(null)
+  const [cancelReason, setCancelReason] = useState('')
   const [feedback, setFeedback] = useState('')
   const [errMsg, setErrMsg] = useState('')
 
@@ -287,7 +361,7 @@ function ManageBookingModal({ stylistId, biz }) {
           requestId,
           phone,
           bookingCode: bookingCode.trim().toUpperCase(),
-          reason: 'Rescheduled or requested time did not work',
+          reason: cancelReason,
         }),
       })
       const data = await res.json()
@@ -390,9 +464,21 @@ function ManageBookingModal({ stylistId, biz }) {
             )}
 
             {bookings && bookings.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <label style={{ ...labelStyle, marginTop: 0 }}>Reason for cancelling (optional)</label>
+                <select style={inputStyle} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}>
+                  <option value="">Prefer not to say</option>
+                  <option value="Emergency or illness">Emergency or illness</option>
+                  <option value="My schedule changed">My schedule changed</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            )}
+
+            {bookings && bookings.length > 0 && (
               <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {bookings.map((b) => (
-                  <div key={b.id} style={{ border: '1px solid #e5e5e5', borderRadius: 10, padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div key={b.id} style={{ border: '1px solid #e5e5e5', borderRadius: 10, padding: 12, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                     <div>
                       <div style={{ fontSize: 14, fontWeight: 600, color: '#111' }}>{b.service_type || 'Appointment'}</div>
                       <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>
@@ -408,7 +494,7 @@ function ManageBookingModal({ stylistId, biz }) {
                           : 'Time pending'}
                       </div>
                       <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', padding: '2px 6px', borderRadius: 4, background: b.status === 'confirmed' ? '#dcfce7' : '#fef3c7', color: b.status === 'confirmed' ? '#166534' : '#92400e' }}>
-                        {b.status}
+                        {b.status === 'awaiting_deposit' ? 'Action needed' : b.status}
                       </span>
                     </div>
 
@@ -420,6 +506,11 @@ function ManageBookingModal({ stylistId, biz }) {
                     >
                       {cancellingId === b.id ? 'Cancelling...' : 'Cancel'}
                     </button>
+                    {b.deposit && (
+                      <div style={{ flexBasis: '100%' }}>
+                        <DepositCard stylistId={stylistId} phone={phone} deposit={b.deposit} initialLink={b.deposit.link || null} />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -447,6 +538,7 @@ export default function PublicBookingPage() {
   const [submitted, setSubmitted] = useState(false)
   const [submittedCode, setSubmittedCode] = useState('')
   const [submittedConfirmed, setSubmittedConfirmed] = useState(false)
+  const [submittedDeposit, setSubmittedDeposit] = useState(null)
   const [error, setError] = useState('')
 
   const dateOptions = useMemo(() => buildDateOptions(), [])
@@ -523,6 +615,7 @@ export default function PublicBookingPage() {
         } catch {}
       }
       setSubmittedConfirmed(!!data.confirmed)
+      setSubmittedDeposit(data.deposit || null)
       setSubmitted(true)
     } catch {
       setError('Something went wrong. Please try again.')
@@ -557,9 +650,11 @@ export default function PublicBookingPage() {
     return (
       <div style={{ maxWidth: 480, margin: '80px auto', padding: 32, textAlign: 'center' }}>
         <div style={{ fontSize: 40, marginBottom: 12 }}>✅</div>
-        <h1 style={{ fontSize: 22, marginBottom: 8 }}>{submittedConfirmed ? "You're booked!" : 'Request received!'}</h1>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>{submittedDeposit ? 'Almost done!' : submittedConfirmed ? "You're booked!" : 'Request received!'}</h1>
         <p style={{ color: '#666', fontSize: 15 }}>
-          {submittedConfirmed ? (
+          {submittedDeposit ? (
+            <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your request is saved. To hold your time, please read and agree to the terms below. {biz?.business_name || 'The salon'} confirms it once the step is done.</>
+          ) : submittedConfirmed ? (
             <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your appointment with {biz?.business_name || 'the salon'} is confirmed{form.date && form.time ? ` for ${form.date} at ${form.time}` : ''}.{biz?.can_text ? ' A confirmation text is on its way.' : ''}</>
           ) : (
             <>Thanks{contact.name ? `, ${contact.name}` : ''}! {biz?.business_name || 'We'} {biz?.can_text ? 'will text you' : 'will contact you'} shortly to confirm
@@ -567,6 +662,7 @@ export default function PublicBookingPage() {
           )}
         </p>
         <BookingCodeCard code={submittedCode} />
+        {submittedDeposit && <DepositCard stylistId={stylistId} phone={contact.phone} deposit={submittedDeposit} />}
         <ManageBookingModal stylistId={stylistId} biz={biz} />
       </div>
     )
