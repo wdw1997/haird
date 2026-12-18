@@ -8,6 +8,8 @@ import { confirmationText } from '@/lib/sms-templates'
 import { sendEmail } from '@/lib/resend-client'
 import { generateBookingCode, extractBookingCode, withBookingCode } from '@/lib/booking-code'
 import { createRequestWithinCapacity } from '@/lib/booking-capacity'
+import { evaluateDeposit, publicDeposit, getDepositSettings } from '@/lib/deposit'
+import { redactCardNumbers } from '@/lib/redact'
 
 export const dynamic = 'force-dynamic'
 
@@ -72,7 +74,7 @@ export async function GET(req, { params }) {
         .from('appointment_requests')
         .select('requested_start, requested_end')
         .eq('stylist_id', stylistId)
-        .in('status', ['pending', 'confirmed'])
+        .in('status', ['pending', 'confirmed', 'awaiting_deposit'])
         .lt('requested_start', dayEndISO)
         .gt('requested_end', dayStartISO)
 
@@ -149,9 +151,10 @@ export async function POST(req, { params }) {
     return Response.json({ error: 'Invalid request' }, { status: 400 })
   }
 
-  const name = String(body.name || '').trim().slice(0, 100)
-  const service = String(body.service || '').trim().slice(0, 120)
-  const message = String(body.message || '').trim().slice(0, 1000)
+  // Card numbers have no place here: anything that looks like one is blanked before saving.
+  const name = redactCardNumbers(String(body.name || '').trim().slice(0, 100))
+  const service = redactCardNumbers(String(body.service || '').trim().slice(0, 120))
+  const message = redactCardNumbers(String(body.message || '').trim().slice(0, 1000))
   const date = String(body.date || '').trim()
   const time = String(body.time || '').trim()
   const duration = Math.min(Math.max(Number(body.duration) || 60, 15), 600)
@@ -306,18 +309,28 @@ export async function POST(req, { params }) {
   // Check whether this customer already submitted the same pending request.
   const { data: dup } = await supabaseAdmin
     .from('appointment_requests')
-    .select('id, notes')
+    .select('id, notes, status, deposit_amount_cents, deposit_mode, deposit_consented_at')
     .eq('stylist_id', stylistId)
     .eq('phone_number', phone)
     .eq('requested_start', startISO)
-    .eq('status', 'pending')
+    .in('status', ['pending', 'awaiting_deposit'])
     .maybeSingle()
 
   let bookingCode = ''
   let autoConfirmed = false
+  let depositResponse = null
+  const salonNameForDeposit = biz?.business_name || stylist.name || ''
 
   if (dup) {
     bookingCode = extractBookingCode(dup) || generateBookingCode()
+    if (dup.status === 'awaiting_deposit') {
+      const depSettings = getDepositSettings(biz)
+      depositResponse = publicDeposit({
+        requestId: dup.id, bookingCode, salonName: salonNameForDeposit,
+        mode: dup.deposit_mode || depSettings.mode, amountCents: dup.deposit_amount_cents,
+        percent: depSettings.percent, refundHours: depSettings.refundHours, consentedAt: dup.deposit_consented_at,
+      })
+    }
   } else {
     bookingCode = generateBookingCode()
 
@@ -329,7 +342,12 @@ export async function POST(req, { params }) {
 
     // In "AI confirms bookings automatically" mode the form behaves like the AI
     // chat: with a connected calendar the booking is confirmed right away.
-    const wantAuto = biz?.booking_mode === 'ai_auto_confirm' && !!stylist.google_cal_refresh_token_encrypted
+    // No-show protection: decided by the salon's own rules and our stored history.
+    // A protected booking is never auto-confirmed; it waits until the salon confirms.
+    const deposit = await evaluateDeposit({
+      supabaseAdmin, stylistId, biz, phone, service, startISO, durationMin: duration, timeZone,
+    })
+    const wantAuto = !deposit.required && biz?.booking_mode === 'ai_auto_confirm' && !!stylist.google_cal_refresh_token_encrypted
 
     // Enforce booking capacity in the database.
     let reserved = null
@@ -342,9 +360,12 @@ export async function POST(req, { params }) {
         requested_start: startISO,
         requested_end: endISO,
         notes: noteWithCode,
-        status: wantAuto ? 'confirmed' : 'pending',
+        status: deposit.required ? 'awaiting_deposit' : (wantAuto ? 'confirmed' : 'pending'),
         source: 'form',
         sms_consent: true,
+        deposit_amount_cents: deposit.required ? deposit.amountCents : null,
+        deposit_mode: deposit.required ? deposit.mode : null,
+        deposit_reason: deposit.required ? deposit.reasonText : null,
       })
     } catch (insertError) {
       if (insertError.code === 'BOOKING_CAPACITY_REACHED') {
@@ -365,6 +386,13 @@ export async function POST(req, { params }) {
         },
         { status: 500 }
       )
+    }
+
+    if (deposit.required && reserved?.id) {
+      depositResponse = publicDeposit({
+        requestId: reserved.id, bookingCode, salonName: salonNameForDeposit,
+        mode: deposit.mode, amountCents: deposit.amountCents, percent: deposit.percent, refundHours: deposit.refundHours,
+      })
     }
 
     if (wantAuto && reserved?.id) {
@@ -401,8 +429,8 @@ export async function POST(req, { params }) {
       try {
         await sendEmail({
           to: stylist.email,
-          subject: autoConfirmed ? `New booking confirmed: ${name || phone}` : `New booking request from ${name || phone}`,
-          html: `<p>${autoConfirmed ? 'A booking from your booking page was confirmed automatically and added to your calendar.' : 'You have a new request from your booking page.'}</p>
+          subject: autoConfirmed ? `New booking confirmed: ${name || phone}` : depositResponse ? `New booking request (${depositResponse.mode === 'card_on_file' ? 'card on file' : 'deposit'} needed): ${name || phone}` : `New booking request from ${name || phone}`,
+          html: `<p>${autoConfirmed ? 'A booking from your booking page was confirmed automatically and added to your calendar.' : depositResponse ? 'You have a new request from your booking page. It is on hold until the client completes the protection step you set up. Confirm it in your dashboard once you have seen the deposit or the saved card in your own payment system.' : 'You have a new request from your booking page.'}</p>
             <p><strong>Name:</strong> ${escapeHtml(name || 'Not provided')}<br/>
             <strong>Phone:</strong> ${escapeHtml(phone)}<br/>
             <strong>Service:</strong> ${escapeHtml(service || 'Not specified')} (${escapeHtml(duration)} min)<br/>
@@ -420,6 +448,7 @@ export async function POST(req, { params }) {
   return Response.json({
     ok: true,
     bookingCode,
-    confirmed: autoConfirmed
+    confirmed: autoConfirmed,
+    deposit: depositResponse,
   })
 }
