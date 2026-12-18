@@ -5,6 +5,7 @@ import { generateAssistantReply } from '@/lib/ai-reply'
 import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
 import { matchSimpleQuestion } from '@/lib/templates'
+import { redactCardNumbers } from '@/lib/redact'
 
 export const dynamic = 'force-dynamic'
 const CHANNEL = 'web'
@@ -41,7 +42,8 @@ export async function POST(req, { params }) {
   }
 
   const sessionId = String(body.sessionId || '')
-  const message = String(body.message || '').trim()
+  // Card numbers are blanked before the text is saved or sent to the AI.
+  const message = redactCardNumbers(String(body.message || '').trim())
   const name = String(body.name || '').trim().slice(0, 100)
   const phone = String(body.phone || '').trim()
   const agreed = body.agreed === true
@@ -153,9 +155,9 @@ export async function POST(req, { params }) {
     return Response.json({ error: 'chat_unavailable', message: 'This chat has reached its limit for now — please use the booking form or call us.' }, { status: 403 })
   }
 
-  let reply, booking, bookingCreated, bookingConfirmed
+  let reply, booking, bookingCreated, bookingConfirmed, deposit
   try {
-    ;({ reply, booking, bookingCreated, bookingConfirmed } = await generateAssistantReply({
+    ;({ reply, booking, bookingCreated, bookingConfirmed, deposit } = await generateAssistantReply({
       supabaseAdmin, stylist, biz, channel: CHANNEL, contactId: historyKey, body: message,
       client: null, isNewClient: true, matchedClientId,
       historyKey, customerPhone: normalizedPhone, customerName: name || null, smsConsent: true,
@@ -170,5 +172,5 @@ export async function POST(req, { params }) {
     stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: reply,
   })
 
-  return Response.json({ reply, requested: !!bookingCreated, confirmed: !!bookingConfirmed })
+  return Response.json({ reply, requested: !!bookingCreated, confirmed: !!bookingConfirmed, deposit: deposit || null })
 }
