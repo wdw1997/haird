@@ -6,7 +6,7 @@ export default function PrivacyPage() {
         <Link href="/" className="text-sm font-medium text-zinc-400 hover:text-black mb-8 inline-block">← Back to Home</Link>
         <h1 className="text-3xl font-bold mb-8">Privacy Policy</h1>
         <div className="prose prose-zinc text-zinc-600 space-y-6">
-          <p>Last updated: November 30, 2026</p>
+          <p>Last updated: December 17, 2026</p>
           <p>Welcome to Veloceia ("Veloceia," "we," "us," or "our"). Veloceia is an AI-powered scheduling and client-communication platform for salons and service businesses. This website and the Veloceia services (the "Service") are operated and legally owned by Xinwei (Tongxiang) E-Commerce Co., Ltd.</p>
           <p>This Privacy Policy explains what information we collect, how we use it, and the choices you have regarding your information.</p>
 
@@ -16,6 +16,7 @@ export default function PrivacyPage() {
           <p><strong>Voice data.</strong> When you use our voice memo feature, we collect the audio you record and the text generated from transcribing that audio.</p>
           <p><strong>SMS communications.</strong> We collect the content and metadata of text messages sent and received through the Service, including appointment notifications sent on your behalf, opt-out and help requests (such as STOP and HELP), and, where enabled, AI-generated replies and client responses. We also record the consent a person gives to receive text messages when they submit a booking request.</p>
           <p><strong>Google Calendar data.</strong> If you connect Google Calendar, we access your calendar events and free/busy availability solely to schedule, update, check conflicts for, and cancel appointments on your behalf.</p>
+          <p><strong>No-show protection records.</strong> If a salon turns on deposits or cards on file, then for each booking where it applies we record the date and time the client agreed to the rules, the exact wording shown, the booking details, the client&apos;s phone number, and technical information (IP address and browser type). We also record when a salon marks a booking as a no-show and the decision the salon makes. We never receive or store card numbers. No-show records are kept separately for each salon and are not shared with other salons. We collect IP addresses and device information strictly for fraud prevention, security, and keeping an audit trail of booking agreements, and retain them only as long as needed to resolve disputes.</p>
           <p><strong>Usage information.</strong> We may collect information about how you access and use the Service, such as login timestamps, device/browser type, and IP address.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">2. How We Use Your Information</h2>
@@ -28,7 +29,7 @@ export default function PrivacyPage() {
           <p>No mobile information will be shared with third parties/affiliates for marketing/promotional purposes. All other categories exclude text messaging originator opt-in data and consent; this information will not be shared with any third parties.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">4. Data Retention</h2>
-          <p>We retain your account and client data for as long as your account remains active. If you close your account, we will delete or anonymize your personal information within a reasonable period, except where retention is required by law or to resolve disputes.</p>
+          <p>We retain your account and client data for as long as your account remains active. If you close your account, we will delete or anonymize your personal information within a reasonable period, except where retention is required by law or to resolve disputes. IP address and browser information in no-show protection records is removed after 12 months; the rest of the record is kept while the salon&apos;s account is active.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">5. Your Rights and Choices</h2>
           <p>You may contact us at any time to request access to, correction of, or deletion of your personal information, or your clients' personal information you've entered into the Service. You may also opt out of SMS at any time by replying "STOP" to any text message.</p>
