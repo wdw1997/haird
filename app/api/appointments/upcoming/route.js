@@ -23,7 +23,7 @@ export async function POST(req) {
 
   const { data: rows, error } = await supabaseAdmin
     .from('appointment_requests')
-    .select('id, client_id, phone_number, service_type, requested_start, requested_end, source, sms_consent, google_event_id')
+    .select('id, client_id, phone_number, service_type, requested_start, requested_end, source, sms_consent, google_event_id, deposit_mode, deposit_amount_cents, deposit_confirmed_at, deposit_resolution, deposit_reference')
     .eq('stylist_id', stylist.id)
     .eq('status', 'confirmed')
     .gte('requested_end', new Date().toISOString())
@@ -38,7 +38,7 @@ export async function POST(req) {
   const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString()
   const { data: pastRows } = await supabaseAdmin
     .from('appointment_requests')
-    .select('id, client_id, phone_number, service_type, requested_start, requested_end, status, deposit_mode, deposit_amount_cents, deposit_consented_at')
+    .select('id, client_id, phone_number, service_type, requested_start, requested_end, status, deposit_mode, deposit_amount_cents, deposit_consented_at, deposit_confirmed_at, deposit_resolution, deposit_reference')
     .eq('stylist_id', stylist.id)
     .in('status', ['confirmed', 'no_show'])
     .lt('requested_end', new Date().toISOString())
@@ -85,6 +85,9 @@ export async function POST(req) {
       deposit_mode: r.deposit_mode || null,
       deposit_amount_cents: r.deposit_amount_cents || null,
       customer_agreed: !!r.deposit_consented_at,
+      deposit_confirmed_at: r.deposit_confirmed_at || null,
+      deposit_resolution: r.deposit_resolution || null,
+      deposit_reference: r.deposit_reference || null,
       decision: decisions[r.id] || null,
     })),
     bookings: (rows || []).map((r) => ({
@@ -96,6 +99,11 @@ export async function POST(req) {
       requested_end: r.requested_end,
       source: r.source,
       sms_consent: !!r.sms_consent,
+      deposit_mode: r.deposit_mode || null,
+      deposit_amount_cents: r.deposit_amount_cents || null,
+      deposit_confirmed_at: r.deposit_confirmed_at || null,
+      deposit_resolution: r.deposit_resolution || null,
+      deposit_reference: r.deposit_reference || null,
       // none = never had a calendar event; unknown = could not check
       calendar_state: r.google_event_id ? (states[r.google_event_id] || 'unknown') : 'none',
     })),
