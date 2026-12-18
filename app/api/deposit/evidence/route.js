@@ -38,6 +38,14 @@ export async function GET(req) {
   lines.push(`Current status: ${row.status}`)
   lines.push(`Protection type: ${row.deposit_mode === 'card_on_file' ? 'Card on file' : row.deposit_mode === 'prepay' ? 'Prepaid deposit' : 'none'}`)
   lines.push(`Amount shown to customer: ${row.deposit_amount_cents ? '$' + (row.deposit_amount_cents / 100).toFixed(2) : '-'}`)
+  const resolutionText = row.deposit_resolution === 'received'
+    ? (row.deposit_mode === 'card_on_file' ? 'Owner confirmed the card was saved (checked in the owner\'s own payment system)' : 'Owner confirmed the deposit was received (checked in the owner\'s own payment system)')
+    : row.deposit_resolution === 'waived' ? 'Owner waived the deposit / card for this client'
+    : row.deposit_confirmed_at ? 'Owner confirmed the booking (recorded before received/waived was tracked)' : 'Not confirmed yet'
+  lines.push(`Owner confirmation: ${resolutionText}`)
+  if (row.deposit_confirmed_at) lines.push(`Owner confirmed at: ${local(row.deposit_confirmed_at)}`)
+  if (row.deposit_reference) lines.push(`Payment reference noted by owner: ${row.deposit_reference}`)
+  lines.push('Note: Veloceia cannot see payments. The proof of payment is in the salon\'s own payment provider.')
   lines.push('')
   lines.push('EVENTS (oldest first; times in UTC)')
   for (const e of events || []) {
@@ -52,6 +60,8 @@ export async function GET(req) {
       lines.push(`  "${d.checkbox_text || ''}"`)
       lines.push(`  Summary shown above the box:`)
       lines.push(`  "${d.summary_text || ''}"`)
+    } else if (['deposit_received_confirmed', 'card_saved_confirmed', 'deposit_waived_and_confirmed'].includes(e.event_type)) {
+      lines.push(`  Owner recorded: ${d.resolution === 'waived' ? 'waived' : 'received / saved'}${d.reference ? ` (reference: ${d.reference})` : ''}`)
     } else if (e.event_type === 'owner_decision') {
       lines.push(`  Owner decision: ${d.decision}${d.note ? ' - ' + d.note : ''}`)
     }
