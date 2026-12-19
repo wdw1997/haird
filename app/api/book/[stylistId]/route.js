@@ -247,15 +247,21 @@ export async function POST(req, { params }) {
       )
 
       if (busy === null) {
-        return Response.json(
-          {
-            error: 'We could not verify the salon calendar right now. Please try again shortly.'
-          },
-          { status: 503 }
-        )
-      }
-
-      if (!isSlotFree(busy, startISO, endISO, maxConcurrent)) {
+        // getAvailabilitySlots disconnects the calendar when Google says access is gone (revoked,
+        // or the calendar permission was never granted). If that just happened, carry on as a
+        // request the owner confirms by hand instead of turning the customer away.
+        const { data: tokenNow } = await supabaseAdmin
+          .from('stylists').select('google_cal_refresh_token_encrypted').eq('id', stylistId).maybeSingle()
+        if (tokenNow?.google_cal_refresh_token_encrypted) {
+          return Response.json(
+            {
+              error: 'We could not verify the salon calendar right now. Please try again shortly.'
+            },
+            { status: 503 }
+          )
+        }
+        stylist.google_cal_refresh_token_encrypted = null
+      } else if (!isSlotFree(busy, startISO, endISO, maxConcurrent)) {
         return Response.json(
           {
             error: "This time has reached the salon's simultaneous booking limit. Please choose another time.",
