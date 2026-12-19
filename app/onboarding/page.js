@@ -110,6 +110,7 @@ function OnboardingContent() {
       setStep(wanted >= 1 && wanted <= 4 && (hasDetails || wanted === 1) ? wanted : hasDetails ? 2 : 1)
       const cal = searchParams.get('calendar')
       if (cal === 'connected') setCalendarNote('✅ Google Calendar connected.' + (unlockMessage(searchParams.get('unlock')) ? ' ' + unlockMessage(searchParams.get('unlock')) : ''))
+      else if (cal === 'missing_permission') setCalendarNote('Google did not give calendar access, so nothing was connected. On the Google screen, tick “Select all” (both calendar options), then press Continue.')
       else if (cal) setCalendarNote('Calendar connection did not finish — you can try again from here or later in Settings.')
       setLoading(false)
     })()
@@ -472,7 +473,7 @@ function CalendarStep({ connected, note, error, onConnect, onNext, unlocked }) {
         ) : (
           <>
             <button onClick={onConnect} className={primaryBtn}>Connect Google Calendar</button>
-            <p className={`${helper} mt-3`}>You’ll sign in with Google and come right back here. We only add and read appointment times.</p>
+            <p className={`${helper} mt-3`}>You’ll sign in with Google and come right back here. We only add and read appointment times. <strong>On the Google screen, tick “Select all” (both calendar options) before pressing Continue</strong>, otherwise the calendar can’t be used.</p>
           </>
         )}
         {error && <p className="mt-3 text-[13.5px] text-red-700">{error}</p>}
