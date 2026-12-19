@@ -60,6 +60,7 @@ function HomeContent() {
     const messages: Record<string, string> = {
       connected: '✅ Google Calendar connected successfully',
       cancelled: 'Authorization cancelled',
+      missing_permission: '⚠️ Google did not give calendar access, so nothing was connected. On the Google screen, tick "Select all" (both calendar options), then press Continue.',
       no_refresh_token: '⚠️ No valid authorization received. Please reconnect (if you\'ve authorized before, revoke access in your Google account permissions and try again).',
       save_failed: '❌ Failed to save authorization. Please try again or contact support.',
       error: '❌ Connection failed. Please try again.',
@@ -226,7 +227,7 @@ function HomeContent() {
               <p className="mb-3">
                 {needsSetup ? 'Finish your salon details, then connect Google Calendar' : isCalendarConnected ? 'Reconnect your Google account' : 'Connect Google Calendar'} to get{' '}
                 {plans?.unlocked ? `${plans.unlocked.chat} AI chats, ${plans.unlocked.voice} voice recordings and ${plans.unlocked.confirm_sms} confirmation texts` : 'a much bigger allowance'}.
-                One time per Google account.
+                One time per Google account. On the Google screen, tick <strong>Select all</strong> (both calendar options) before pressing Continue, otherwise the calendar cannot be used.
               </p>
               {needsSetup ? (
                 <Link href="/onboarding" className="block w-full text-center bg-blue-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-blue-700 transition">
