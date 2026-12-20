@@ -12,6 +12,7 @@ const TEAM_ON_SALE = true
 
 function HomeContent() {
   const [session, setSession] = useState<any>(undefined)
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [stylist, setStylist] = useState<any>(null)
   const [calendarMsg, setCalendarMsg] = useState('')
   // true once we know this owner hasn't saved their salon details yet
@@ -117,9 +118,11 @@ function HomeContent() {
   // checks out for the logged-in stylist, so this has to be a fetch with
   // the auth token instead of a bare link. openInNewTab mirrors the old
   // target="_blank" behavior for the plan-upgrade buttons.
-  const goToCheckout = async (plan: 'pro' | 'team' | 'addon', openInNewTab = false) => {
+  const goToCheckout = async (plan: 'pro' | 'team' | 'addon') => {
+    if (checkoutBusy) return
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) return
+    setCheckoutBusy(true)
     try {
       const res = await fetch('/api/checkout', {
         method: 'POST',
@@ -131,14 +134,17 @@ function HomeContent() {
       })
       const data = await res.json()
       if (data.url) {
-        if (openInNewTab) window.open(data.url, '_blank', 'noopener,noreferrer')
-        else window.location.href = data.url
-      } else {
-        alert(data.error || 'Failed to start checkout')
+        // Always go to the payment page in THIS tab. window.open() after a network wait is
+        // silently blocked by phone browsers (it no longer counts as a direct tap), which is
+        // why the Pro / Team buttons did nothing on mobile. The payment page returns to "/" when done.
+        window.location.href = data.url
+        return // leave the buttons disabled while the browser navigates away
       }
+      alert(data.error || 'Failed to start checkout')
     } catch {
       alert('Failed to start checkout — please try again later')
     }
+    setCheckoutBusy(false)
   }
 
   // Note: we used to show a bare "Loading..." screen here while the Supabase
@@ -202,7 +208,7 @@ function HomeContent() {
               <p className="mb-3">You've used all your {nameList(usage.full)}, so {usage.full.length > 1 ? 'those features are' : 'that feature is'} paused. Buy a top-up pack or upgrade your plan to continue.</p>
               <div className="flex gap-2">
                 {usage.canTopUp && (
-                  <button onClick={() => goToCheckout('addon')} className="flex-1 text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition border-0 cursor-pointer">
+                  <button onClick={() => goToCheckout('addon')} disabled={checkoutBusy} className="disabled:opacity-60 flex-1 text-center bg-red-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-red-700 transition border-0 cursor-pointer">
                     $9.90 Buy Top-up Pack
                   </button>
                 )}
@@ -270,7 +276,7 @@ function HomeContent() {
             </div>
             {usage.paid && <p className="mt-3 text-[11px] text-gray-400">Usage resets with each monthly renewal.</p>}
             {usage.canTopUp && (
-              <button onClick={() => goToCheckout('addon')} className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl border border-gray-200 py-2.5 text-xs font-bold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
+              <button onClick={() => goToCheckout('addon')} disabled={checkoutBusy} className="disabled:opacity-60 mt-4 w-full flex items-center justify-center gap-2 rounded-xl border border-gray-200 py-2.5 text-xs font-bold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
                 ⛽ $9.90 Buy Top-up Pack{addon ? ` (+${addon.chat} chats · +${addon.voice} voice · +${addon.confirm_sms} texts)` : ''}
               </button>
             )}
@@ -306,7 +312,7 @@ function HomeContent() {
             <p className="text-xs text-gray-400 mb-1">More AI chat, voice recognition and confirmation texts</p>
             <p className="text-xs font-medium text-emerald-700 mb-4">Flat monthly price. No commission, no new-client fees, no per-booking fees.</p>
             <div className="flex flex-col gap-3">
-              <button onClick={() => goToCheckout('pro', true)} className="w-full flex items-center justify-between rounded-xl bg-gray-900 p-3.5 text-white transition hover:bg-gray-800 border-0 cursor-pointer">
+              <button onClick={() => goToCheckout('pro')} disabled={checkoutBusy} className="disabled:opacity-60 w-full flex items-center justify-between rounded-xl bg-gray-900 p-3.5 text-white transition hover:bg-gray-800 border-0 cursor-pointer">
                 <div>
                   <div className="font-medium text-sm">Upgrade to Solo Pro</div>
                   <div className="text-[11px] text-gray-400">{planText('pro', 'More AI chat, voice and confirmation-text capacity')}</div>
@@ -314,7 +320,7 @@ function HomeContent() {
                 <span className="text-xs font-bold bg-white/20 px-2 py-1 rounded-md">$30/mo</span>
               </button>
               {TEAM_ON_SALE ? (
-                <button onClick={() => goToCheckout('team', true)} className="w-full flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-gray-900 transition hover:bg-gray-100 cursor-pointer">
+                <button onClick={() => goToCheckout('team')} disabled={checkoutBusy} className="disabled:opacity-60 w-full flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-gray-900 transition hover:bg-gray-100 cursor-pointer">
                   <div>
                     <div className="font-medium text-sm">Upgrade to Team Salon</div>
                     <div className="text-[11px] text-gray-500">{planText('team', 'The most capacity, for busy salons')}</div>
