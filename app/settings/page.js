@@ -599,14 +599,16 @@ function SettingsContent() {
 
         {/* Swatch tabs */}
         <div className="rounded-t-2xl bg-ink px-2 pt-2">
-          <div className="flex items-end gap-1">
+          {/* overflow-x-auto + shrink-0 + nowrap: on a narrow phone the row scrolls sideways instead of
+              pushing the last tab (Tools) off the screen. pb-px/-mb-px keeps the active tab overlapping the card border. */}
+          <div className="-mb-px flex items-end gap-1 overflow-x-auto pb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {TABS.map(tab => {
               const active = activeTab === tab.id
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex items-center gap-2 rounded-t-xl px-4 py-3 text-[13.5px] transition
+                  onClick={(e) => { setActiveTab(tab.id); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }) }}
+                  className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-xl px-3 py-3 text-[13px] transition sm:gap-2 sm:px-4 sm:text-[13.5px]
                     ${active ? 'bg-porcelain text-ink -mb-px z-10' : 'text-porcelain/60 hover:text-porcelain hover:bg-white/5'}`}
                 >
                   <span className={`h-2 w-2 rounded-full ${tab.dot}`} />
@@ -1087,6 +1089,31 @@ function SettingsContent() {
                 <div>
                   <label className={label}>Cancellation policy</label>
                   <textarea className={`${input} h-20`} placeholder="e.g. 50% fee for cancellations within 24 hours" value={form.cancellation_policy} onChange={e => setForm({ ...form, cancellation_policy: e.target.value })} />
+                  {form.deposit_enabled ? (() => {
+                    const card = form.deposit_mode === 'card_on_file'
+                    const h = Number(form.deposit_refund_hours) || 24
+                    const p = Number(form.deposit_percent) || 30
+                    const policy = form.cancellation_policy || ''
+                    const mismatch = card ? /deposit|forfeit/i.test(policy) : /card on file|charged to (the|your) card/i.test(policy)
+                    const suggestion = card
+                      ? `Cancel at least ${h} hours ahead and nothing is charged. Cancelling later, or not showing up, may be charged up to ${p}% of the service price to the card on file. If we cancel or reschedule, no fee applies.`
+                      : `Cancel at least ${h} hours ahead and your deposit is refunded. Cancelling later, or not showing up, may forfeit the deposit (${p}% of the service price). If we cancel or reschedule, your deposit is refunded in full.`
+                    return (
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-[12.5px] text-mute leading-relaxed">
+                          The terms a client ticks are built from your no-show settings and take priority. This text is what the AI repeats when a client asks, so keep it consistent. It can be left empty: the AI then tells clients to confirm with the salon.
+                        </p>
+                        {mismatch && (
+                          <p className="text-[12.5px] text-oxblood leading-relaxed">
+                            {card ? 'This text mentions a deposit, but you chose card on file (nothing is paid in advance).' : 'This text mentions a card on file, but you chose a prepaid deposit.'}
+                          </p>
+                        )}
+                        <button type="button" onClick={() => setForm({ ...form, cancellation_policy: suggestion })} className="text-[12.5px] font-semibold text-ink underline underline-offset-2 hover:text-oxblood">
+                          Use wording that matches my no-show settings
+                        </button>
+                      </div>
+                    )
+                  })() : null}
                 </div>
               </div>
 
