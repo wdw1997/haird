@@ -175,12 +175,12 @@ function HomeContent() {
         <div className="mx-auto max-w-md">
           <header className="mb-8 text-center">
             <h1 className="text-3xl font-bold tracking-tight text-gray-900">Veloceia</h1>
-            <p className="text-sm text-gray-500 mt-2">Voice Formulas & AI Booking Assistant</p>
+            <p className="text-sm text-gray-500 mt-2">Voice Notes & AI Booking Assistant</p>
           </header>
 
           {needsSetup && (
             <Link href="/onboarding" className="mb-6 block rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-sm font-medium text-amber-900">
-              👋 Finish setting up your salon — takes about 2 minutes →
+              👋 Finish setting up your business — takes about 2 minutes →
             </Link>
           )}
 
@@ -231,7 +231,7 @@ function HomeContent() {
             <div className="mb-6 rounded-xl bg-blue-50 border border-blue-200 p-4 text-sm text-blue-800">
               <div className="font-bold mb-1">🎁 Unlock a bonus</div>
               <p className="mb-3">
-                {needsSetup ? 'Finish your salon details, then connect Google Calendar' : isCalendarConnected ? 'Reconnect your Google account' : 'Connect Google Calendar'} to get{' '}
+                {needsSetup ? 'Finish your business details, then connect Google Calendar' : isCalendarConnected ? 'Reconnect your Google account' : 'Connect Google Calendar'} to get{' '}
                 {plans?.unlocked ? `${plans.unlocked.chat} AI chats, ${plans.unlocked.voice} voice recordings and ${plans.unlocked.confirm_sms} confirmation texts` : 'a much bigger allowance'}.
                 One time per Google account. On the Google screen, tick <strong>Select all</strong> (both calendar options) before pressing Continue, otherwise the calendar cannot be used.
               </p>
@@ -284,7 +284,7 @@ function HomeContent() {
 
           <div className="flex flex-col gap-3">
             <Link href="/record" className="flex items-center justify-center gap-3 rounded-2xl bg-black p-4 text-base font-medium text-white shadow-md transition-transform hover:scale-[1.01] active:scale-95">
-              <span className="text-xl">🎙️</span> Record Formula
+              <span className="text-xl">🎙️</span> Record Notes
             </Link>
             <Link href="/clients" className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95">
               <span className="text-xl">👥</span> Client List
@@ -322,16 +322,16 @@ function HomeContent() {
               {TEAM_ON_SALE ? (
                 <button onClick={() => goToCheckout('team')} disabled={checkoutBusy} className="disabled:opacity-60 w-full flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-gray-900 transition hover:bg-gray-100 cursor-pointer">
                   <div>
-                    <div className="font-medium text-sm">Upgrade to Team Salon</div>
-                    <div className="text-[11px] text-gray-500">{planText('team', 'The most capacity, for busy salons')}</div>
+                    <div className="font-medium text-sm">Upgrade to Team</div>
+                    <div className="text-[11px] text-gray-500">{planText('team', 'The most capacity, for busy shops')}</div>
                   </div>
                   <span className="text-xs font-bold bg-gray-200 px-2 py-1 rounded-md">$60/mo</span>
                 </button>
               ) : (
                 <div className="w-full flex items-center justify-between rounded-xl border border-dashed border-gray-200 bg-white p-3.5 text-gray-400">
                   <div>
-                    <div className="font-medium text-sm">Team Salon</div>
-                    <div className="text-[11px]">For salons with several stylists</div>
+                    <div className="font-medium text-sm">Team</div>
+                    <div className="text-[11px]">For shops with several barbers or stylists</div>
                   </div>
                   <span className="text-xs font-bold bg-gray-100 px-2 py-1 rounded-md">Coming soon</span>
                 </div>
@@ -369,8 +369,8 @@ function HomeContent() {
           Focus on the hair.<br className="hidden md:block"/> Let AI handle the rest.
         </h1>
         <p className="text-lg md:text-xl text-zinc-500 max-w-2xl mx-auto mb-10">
-          Veloceia is your smart voice & AI chat assistant for salons.
-          Record formulas with your voice, let an AI assistant answer your clients' questions on your booking page, and sync your appointments seamlessly with Google Calendar.
+          Veloceia is your smart voice & AI chat assistant for barbers and hair stylists.
+          Record every cut and color with your voice, let an AI assistant answer your clients' questions on your booking page, and sync your appointments seamlessly with Google Calendar.
         </p>
         <Link href="/login" className="inline-block bg-black text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300">
           Start for Free
@@ -386,19 +386,19 @@ function HomeContent() {
         <div className="grid md:grid-cols-3 gap-6">
 
           <div className="rounded-2xl border border-zinc-100 p-8">
-            <h3 className="font-bold text-lg text-zinc-900 mb-2">Never Lose a Formula Again</h3>
+            <h3 className="font-bold text-lg text-zinc-900 mb-2">Never Lose a Cut or Color Again</h3>
             <p className="text-zinc-500 text-sm leading-relaxed mb-6">
               Say it out loud after every appointment. Veloceia transcribes it and files it under the client automatically — no more scribbled notes on the counter.
             </p>
             <div className="rounded-xl bg-zinc-50 p-4">
               <div className="flex justify-between items-center mb-3">
-                <span className="text-xs font-semibold text-zinc-700">Recent formulas</span>
+                <span className="text-xs font-semibold text-zinc-700">Recent notes</span>
                 <span className="text-xs text-zinc-400">today</span>
               </div>
               <div className="space-y-2.5">
                 {[
                   ['Sarah M.', 'Balayage + 20vol toner', '2m ago'],
-                  ['James K.', 'Full color, level 6', '1h ago'],
+                  ['James K.', 'Skin fade, #1 sides, #3 top', '1h ago'],
                   ['Priya D.', 'Root touch-up + gloss', '3h ago'],
                 ].map(([name, formula, time]) => (
                   <div key={name} className="flex justify-between items-center bg-white rounded-lg px-3 py-2 border border-zinc-100">
@@ -439,12 +439,12 @@ function HomeContent() {
           <div className="rounded-2xl border border-zinc-100 p-8">
             <h3 className="font-bold text-lg text-zinc-900 mb-2">Every Conversation, One Inbox</h3>
             <p className="text-zinc-500 text-sm leading-relaxed mb-6">
-              Web chats and booking requests land in the same place as formulas and booking history — nothing lives in three different apps.
+              Web chats and booking requests land in the same place as notes and booking history — nothing lives in three different apps.
             </p>
             <div className="rounded-xl bg-zinc-50 p-4">
               <div className="text-xs font-semibold text-zinc-700 mb-3">Sarah M.</div>
               <div className="space-y-2">
-                {['Last message', 'Formula history', 'Next appointment'].map((row) => (
+                {['Last message', 'Cut & color history', 'Next appointment'].map((row) => (
                   <div key={row} className="flex justify-between items-center bg-white rounded-lg px-3 py-2 border border-zinc-100">
                     <span className="text-xs text-zinc-600">{row}</span>
                     <span className="text-xs font-medium text-indigo-600">View</span>
@@ -478,7 +478,7 @@ function HomeContent() {
           <div className="rounded-2xl border border-zinc-100 p-8">
             <h3 className="font-bold text-lg text-zinc-900 mb-2">See Your Usage at a Glance</h3>
             <p className="text-zinc-500 text-sm leading-relaxed mb-6">
-              Track AI chats, voice formulas and confirmation texts against your plan in real time, right from your dashboard — no surprises mid-cycle.
+              Track AI chats, voice notes and confirmation texts against your plan in real time, right from your dashboard — no surprises mid-cycle.
             </p>
             <div className="rounded-xl bg-zinc-50 p-4 space-y-4">
               <div>
@@ -491,7 +491,7 @@ function HomeContent() {
               </div>
               <div>
                 <div className="flex justify-between text-[11px] text-zinc-500 mb-1">
-                  <span>Voice Formula Recognition</span><span>142/350</span>
+                  <span>Voice Note Recognition</span><span>142/350</span>
                 </div>
                 <div className="h-1.5 w-full bg-zinc-200 rounded-full overflow-hidden">
                   <div className="h-full bg-zinc-900 rounded-full" style={{ width: '41%' }} />
@@ -584,7 +584,7 @@ function HomeContent() {
               <div className="text-4xl font-bold mb-6">$0<span className="text-lg text-zinc-400 font-normal"> / 21 days</span></div>
               <ul className="text-zinc-500 space-y-3 mb-8 flex-1 text-sm">
                 <li>• 50 AI Chat Replies</li>
-                <li>• 5 Voice Formulas</li>
+                <li>• 5 Voice Notes</li>
                 <li>• 2 Booking Confirmation Texts</li>
                 <li>• Connect Google Calendar to unlock 400 / 50 / 30</li>
                 <li>• Booking page, calendar &amp; client list stay free</li>
@@ -602,7 +602,7 @@ function HomeContent() {
               <div className="text-4xl font-bold mb-6">$30<span className="text-lg text-zinc-400 font-normal">/mo</span></div>
               <ul className="text-zinc-400 space-y-3 mb-8 flex-1 text-sm">
                 <li>• 1,300 AI Chat Replies/mo</li>
-                <li>• 350 Voice Formulas/mo</li>
+                <li>• 350 Voice Notes/mo</li>
                 <li>• 350 Booking Confirmation Texts/mo</li>
                 <li>• Priority Support</li>
               </ul>
@@ -612,13 +612,13 @@ function HomeContent() {
             </div>
 
             <div className="bg-white p-8 rounded-3xl border border-zinc-100 shadow-sm flex flex-col">
-              <h3 className="text-xl font-medium mb-2">Team Salon</h3>
+              <h3 className="text-xl font-medium mb-2">Team</h3>
               <div className="text-4xl font-bold mb-6">$60<span className="text-lg text-zinc-400 font-normal">/mo</span></div>
               <ul className="text-zinc-500 space-y-3 mb-8 flex-1 text-sm">
                 <li>• 5,000 AI Chat Replies/mo</li>
-                <li>• 1,000 Voice Formulas/mo</li>
+                <li>• 1,000 Voice Notes/mo</li>
                 <li>• 700 Booking Confirmation Texts/mo</li>
-                <li>• Perfect for small salons</li>
+                <li>• Perfect for small shops</li>
               </ul>
               {TEAM_ON_SALE ? (
                 <Link href="/login" className="block text-center w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-medium hover:bg-zinc-200 transition">
@@ -633,7 +633,7 @@ function HomeContent() {
           </div>
 
           <p className="text-center text-sm text-zinc-500 mt-10">
-            Need more? A one-time top-up pack is $9.90 for +400 AI chats, +100 voice formulas and +100 confirmation texts — and it never expires until it&apos;s used.
+            Need more? A one-time top-up pack is $9.90 for +400 AI chats, +100 voice notes and +100 confirmation texts — and it never expires until it&apos;s used.
           </p>
         </div>
       </section>
