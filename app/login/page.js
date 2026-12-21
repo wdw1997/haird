@@ -84,7 +84,7 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@salon.com"
+                placeholder="you@example.com"
                 className="w-full px-4 py-3 rounded-xl border border-zinc-300 focus:outline-none focus:border-black"
               />
               <button
