@@ -6,8 +6,8 @@ const APPLY_HREF = '/affiliate/apply'
 
 const REASONS = [
   {
-    title: 'A pain point every salon has',
-    body: 'Lost formulas and missed booking texts are a daily headache for stylists. Veloceia fixes both immediately, which makes it an easy thing to recommend.',
+    title: 'A pain point every shop has',
+    body: 'Lost client notes and missed booking texts are a daily headache for barbers and stylists. Veloceia fixes both immediately, which makes it an easy thing to recommend.',
   },
   {
     title: 'Nothing for them to configure',
@@ -19,11 +19,11 @@ const REASONS = [
   },
   {
     title: 'No-show protection built in',
-    body: 'Salons can ask for a deposit or a card on file from the clients they choose, with the money going straight to the salon and never through Veloceia.',
+    body: 'Shops can ask for a deposit or a card on file from the clients they choose, with the money going straight to the shop and never through Veloceia.',
   },
   {
     title: 'A simple promise to repeat',
-    body: 'Veloceia charges a flat monthly price: no commission, no new-client fees and no per-booking fees. Salons that have been burned by platforms that take a cut tend to notice that straight away.',
+    body: 'Veloceia charges a flat monthly price: no commission, no new-client fees and no per-booking fees. Shops that have been burned by platforms that take a cut tend to notice that straight away.',
   },
   {
     title: 'A wide, easy-to-reach audience',
@@ -31,7 +31,7 @@ const REASONS = [
   },
   {
     title: 'Sticky once they adopt it',
-    body: "Once a salon stops losing bookings to a missed text, they rarely go back to sticky notes and voicemail.",
+    body: "Once a shop stops losing bookings to a missed text, they rarely go back to sticky notes and voicemail.",
   },
 ]
 
@@ -43,19 +43,19 @@ const AUDIENCE = [
 const FAQS = [
   {
     q: 'Who can apply?',
-    a: 'Anyone with an audience of hairdressers, barbers, or salon owners — an Instagram or TikTok following, a newsletter, a local business network, or just people you know in the industry. Every application is reviewed by our team.',
+    a: 'Anyone with an audience of hairdressers, barbers, or shop owners — an Instagram or TikTok following, a newsletter, a local business network, or just people you know in the industry. Every application is reviewed by our team.',
   },
   {
     q: 'What is Veloceia?',
-    a: "Veloceia is an AI front desk for salons: it records client formulas by voice, answers booking questions with an AI chat on your booking page, texts clients once you confirm an appointment, and syncs confirmed appointments straight to Google Calendar.",
+    a: "Veloceia is an AI front desk for barbers and stylists: it records client cut and color notes by voice, answers booking questions with an AI chat on your booking page, texts clients once you confirm an appointment, and syncs confirmed appointments straight to Google Calendar.",
   },
   {
     q: 'How does it work?',
     a: 'Once approved, you get a personal referral link. Share it however you reach your audience. When someone signs up through your link and upgrades to a paid plan, the referral is attributed to you automatically.',
   },
   {
-    q: 'What does it cost the salon I refer?',
-    a: 'They can start free, no card required. Paid plans are Solo Pro at $30/mo and Team Salon at $60/mo — both qualify for your commission.',
+    q: 'What does it cost the shop I refer?',
+    a: 'They can start free, no card required. Paid plans are Solo Pro at $30/mo and Team at $60/mo — both qualify for your commission.',
   },
   {
     q: 'When do I earn the 50%?',
@@ -99,10 +99,10 @@ export default function AffiliatePage() {
           Affiliate Program
         </div>
         <h1 className="mb-6 text-4xl font-bold leading-tight tracking-tighter md:text-6xl">
-          Earn 50% when a salon you refer subscribes.
+          Earn 50% when a shop you refer subscribes.
         </h1>
         <p className="mx-auto mb-10 max-w-2xl text-lg text-zinc-500">
-          Share Veloceia with hairdressers and salon owners you know. When someone signs up
+          Share Veloceia with hairdressers, barbers and shop owners you know. When someone signs up
           through your link and upgrades to a paid plan, you keep half of what they pay in
           their first month.
         </p>
@@ -143,7 +143,7 @@ export default function AffiliatePage() {
           <h2 className="text-3xl font-bold tracking-tight">Why promote Veloceia?</h2>
           <p className="text-zinc-500">
             Veloceia turns one sentence — a booking text — into a confirmed appointment, with
-            nothing for the salon to set up. That makes it simple to describe and easy for
+            nothing for the shop to set up. That makes it simple to describe and easy for
             your audience to say yes to.
           </p>
         </div>
@@ -182,7 +182,7 @@ export default function AffiliatePage() {
               <div className="mt-2 text-4xl font-bold tracking-tight">$15 <span className="text-lg font-normal text-zinc-400">to you</span></div>
             </div>
             <div className="rounded-2xl border border-zinc-100 bg-white p-8">
-              <div className="text-sm text-zinc-500">Referral upgrades to Team Salon — $60/mo</div>
+              <div className="text-sm text-zinc-500">Referral upgrades to Team — $60/mo</div>
               <div className="mt-2 text-4xl font-bold tracking-tight">$30 <span className="text-lg font-normal text-zinc-400">to you</span></div>
             </div>
           </div>
@@ -233,7 +233,7 @@ export default function AffiliatePage() {
       {/* Final CTA */}
       <section className="mx-auto max-w-4xl px-6 py-24 text-center">
         <h2 className="mb-8 text-3xl font-bold tracking-tight md:text-5xl">
-          Know a salon that needs this?
+          Know a shop that needs this?
         </h2>
         <Link
           href={APPLY_HREF}
