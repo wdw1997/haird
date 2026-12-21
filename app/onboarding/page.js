@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase-client'
 import { unlockMessage } from '@/lib/unlock-message'
 
 // First-run setup for a new salon owner, one small step per screen:
-//   1 About your salon  ->  2 Try your AI  ->  3 Google Calendar  ->  4 You're live
+//   1 About your business  ->  2 Try your AI  ->  3 Google Calendar  ->  4 You're live
 // Step 1 is saved through /api/onboarding/profile, which validates everything on the
 // server. It only writes the same business_settings fields the Settings page edits,
 // so anything chosen here can be changed there later.
@@ -24,7 +24,7 @@ const TRY_PROMPTS = [
   'How much is a color?',
   'Where are you located?',
 ]
-const STEP_TITLES = ['About your salon', 'Try your AI', 'Google Calendar', "You're live"]
+const STEP_TITLES = ['About your business', 'Try your AI', 'Google Calendar', "You're live"]
 
 const input = 'w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink placeholder:text-mute/60 outline-none transition focus:border-oxblood focus:ring-2 focus:ring-oxblood/10'
 const label = 'block text-[13px] font-medium text-ink/85 mb-1.5'
@@ -238,7 +238,7 @@ function OnboardingContent() {
 function DetailsStep({ form, setForm, services, updateService, addService, removeService, error, saving, onNext, trialDays }) {
   return (
     <div>
-      <h1 className="font-display text-[26px] font-semibold text-ink leading-tight">Tell us about your salon</h1>
+      <h1 className="font-display text-[26px] font-semibold text-ink leading-tight">Tell us about your business</h1>
       <p className={`${helper} mt-2`}>Your AI assistant answers customers using only what you enter here — your services, prices and hours. About two minutes, and you can change everything later in Settings.</p>
       {trialDays !== null && (
         <p className="mt-3 inline-block rounded-full bg-oxblood/10 px-3 py-1 text-[12.5px] font-medium text-oxblood">
@@ -248,7 +248,7 @@ function DetailsStep({ form, setForm, services, updateService, addService, remov
 
       <div className={`${card} mt-6 space-y-4`}>
         <div>
-          <label className={label}>Salon name *</label>
+          <label className={label}>Business name *</label>
           <input className={input} value={form.business_name} onChange={(e) => setForm({ ...form, business_name: e.target.value })} placeholder="e.g. Maria's Hair Studio" />
         </div>
         <div>
@@ -309,7 +309,7 @@ function DetailsStep({ form, setForm, services, updateService, addService, remov
 // A static picture of what customers will see, filled in from the form as the owner
 // types. Nothing is sent anywhere and no AI is called, so it never uses any allowance.
 function PreviewCard({ form, services }) {
-  const name = form.business_name.trim() || 'Your salon name'
+  const name = form.business_name.trim() || 'Your business name'
   const phone = form.contact_phone.trim()
   const hoursLine = (form.business_hours_text || '').split('\n')[0].trim()
   const shown = services.filter(s => s.name.trim()).slice(0, 5)
