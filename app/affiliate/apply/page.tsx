@@ -77,7 +77,7 @@ export default function AffiliateApplyPage() {
         </h1>
         <p className="mb-8 text-zinc-500">
           Submit your application to join the Veloceia affiliate program and start earning
-          commission on the salons you refer.
+          commission on the shops you refer.
         </p>
 
         <div className="mb-8 rounded-2xl border border-zinc-100 bg-zinc-50 p-6">
