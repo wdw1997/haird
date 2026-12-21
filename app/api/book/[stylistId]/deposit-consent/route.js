@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-// The customer ticked the authorization box. Only now is the salon's payment page
+// The customer ticked the authorization box. Only now is the shop's payment page
 // handed out, and the exact wording that was agreed to is saved as evidence.
 export async function POST(req, { params }) {
   const { stylistId } = await params
@@ -51,10 +51,10 @@ export async function POST(req, { params }) {
   ])
   const settings = getDepositSettings(biz)
   if (!settings.link) {
-    return Response.json({ error: 'The salon has not finished setting up its payment page yet. Please contact the salon.' }, { status: 409 })
+    return Response.json({ error: 'The shop has not finished setting up its payment page yet. Please contact the shop.' }, { status: 409 })
   }
   if (row.deposit_mode && row.deposit_mode !== settings.mode) {
-    return Response.json({ error: 'The salon changed its rules. Please contact the salon.' }, { status: 409 })
+    return Response.json({ error: 'The shop changed its rules. Please contact the shop.' }, { status: 409 })
   }
 
   const text = buildRuleText({
