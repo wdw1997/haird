@@ -111,8 +111,8 @@ function DepositCard({ stylistId, phone, deposit, initialLink = null }) {
   }
 
   const afterText = deposit.mode === 'card_on_file'
-    ? 'Once your card is saved, the salon will confirm your booking.'
-    : 'Once the deposit is paid, the salon will confirm your booking.'
+    ? 'Once your card is saved, the shop will confirm your booking.'
+    : 'Once the deposit is paid, the shop will confirm your booking.'
 
   return (
     <div style={{ marginTop: 10, padding: 14, borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', textAlign: 'left', fontSize: 13, color: '#78350f', lineHeight: 1.45 }}>
@@ -135,11 +135,11 @@ function DepositCard({ stylistId, phone, deposit, initialLink = null }) {
         disabled={loading || (!alreadyAgreed && !agreed)}
         style={{ marginTop: 10, width: '100%', padding: '10px 12px', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, color: 'white', background: loading || (!alreadyAgreed && !agreed) ? '#d1d5db' : '#111', cursor: loading || (!alreadyAgreed && !agreed) ? 'not-allowed' : 'pointer' }}
       >
-        {loading ? 'One moment...' : link ? "Open the salon's payment page" : deposit.button}
+        {loading ? 'One moment...' : link ? "Open the shop's payment page" : deposit.button}
       </button>
       {deposit.mode !== 'card_on_file' && deposit.booking_code && (
         <div style={{ marginTop: 8, fontSize: 12, color: '#92400e' }}>
-          If the payment page asks for a booking code, enter <strong style={{ letterSpacing: 1 }}>{deposit.booking_code}</strong>. It helps the salon match your payment.
+          If the payment page asks for a booking code, enter <strong style={{ letterSpacing: 1 }}>{deposit.booking_code}</strong>. It helps the shop match your payment.
         </div>
       )}
       {link && <div style={{ marginTop: 8, fontSize: 12 }}>{afterText} The payment page opens in a new tab. If nothing opened, use the button above.</div>}
@@ -167,7 +167,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
     if (!contact.agreed) { setGateError('Please check the box to agree to receive text messages.'); return }
     setGateError('')
     setStarted(true)
-    setMessages([{ role: 'assistant', text: `Hi${contact.name ? ` ${contact.name.split(' ')[0]}` : ''}! I can help you book at ${biz?.business_name || 'the salon'}. What service are you looking for, and when would you like to come?` }])
+    setMessages([{ role: 'assistant', text: `Hi${contact.name ? ` ${contact.name.split(' ')[0]}` : ''}! I can help you book at ${biz?.business_name || 'the shop'}. What service are you looking for, and when would you like to come?` }])
   }
 
   const send = async () => {
@@ -200,7 +200,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
     return (
       <form onSubmit={startChat}>
         <p style={{ fontSize: 13, color: '#666', margin: '0 0 14px' }}>
-          Chat to find a time — {biz?.business_name || 'the salon'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
+          Chat to find a time — {biz?.business_name || 'the shop'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
         </p>
         <ContactFields contact={contact} setContact={setContact} />
         <ConsentCheckbox biz={biz} checked={contact.agreed} onChange={(v) => setContact({ ...contact, agreed: v })} />
@@ -234,10 +234,10 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
       {requested && (
         <p style={{ fontSize: 13, color: '#166534', background: '#f0fdf4', borderRadius: 8, padding: '8px 12px', margin: '10px 0 0' }}>
           {requested === 'deposit'
-            ? `✅ Request received. Please finish the step in the box above so ${biz?.business_name || 'the salon'} can confirm it.`
+            ? `✅ Request received. Please finish the step in the box above so ${biz?.business_name || 'the shop'} can confirm it.`
             : requested === 'confirmed'
-            ? `✅ Booked with ${biz?.business_name || 'the salon'}.${biz?.can_text ? ' A confirmation text is on its way.' : ''}`
-            : <>✅ Request sent. {biz?.business_name || 'The salon'} {biz?.can_text ? "will text you once it's confirmed." : 'will contact you to confirm.'}</>}
+            ? `✅ Booked with ${biz?.business_name || 'the shop'}.${biz?.can_text ? ' A confirmation text is on its way.' : ''}`
+            : <>✅ Request sent. {biz?.business_name || 'The shop'} {biz?.can_text ? "will text you once it's confirmed." : 'will contact you to confirm.'}</>}
         </p>
       )}
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
@@ -450,7 +450,7 @@ function ManageBookingModal({ stylistId, biz }) {
 
             <p style={{ fontSize: 12, color: '#666', marginTop: 8, marginBottom: 0, lineHeight: 1.5 }}>
               Forgot your booking code? Please contact{' '}
-              <strong>{salonInfo?.name || biz?.business_name || 'the salon'}</strong>
+              <strong>{salonInfo?.name || biz?.business_name || 'the shop'}</strong>
               {salonPhone ? (
                 <>
                   {' '}at <a href={`tel:${salonDial}`} style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>{salonPhone}</a>
@@ -658,9 +658,9 @@ export default function PublicBookingPage() {
         <h1 style={{ fontSize: 22, marginBottom: 8 }}>{submittedDeposit ? 'Almost done!' : submittedConfirmed ? "You're booked!" : 'Request received!'}</h1>
         <p style={{ color: '#666', fontSize: 15 }}>
           {submittedDeposit ? (
-            <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your request is saved. To hold your time, please read and agree to the terms below. {biz?.business_name || 'The salon'} confirms it once the step is done.</>
+            <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your request is saved. To hold your time, please read and agree to the terms below. {biz?.business_name || 'The shop'} confirms it once the step is done.</>
           ) : submittedConfirmed ? (
-            <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your appointment with {biz?.business_name || 'the salon'} is confirmed{form.date && form.time ? ` for ${form.date} at ${form.time}` : ''}.{biz?.can_text ? ' A confirmation text is on its way.' : ''}</>
+            <>Thanks{contact.name ? `, ${contact.name}` : ''}! Your appointment with {biz?.business_name || 'the shop'} is confirmed{form.date && form.time ? ` for ${form.date} at ${form.time}` : ''}.{biz?.can_text ? ' A confirmation text is on its way.' : ''}</>
           ) : (
             <>Thanks{contact.name ? `, ${contact.name}` : ''}! {biz?.business_name || 'We'} {biz?.can_text ? 'will text you' : 'will contact you'} shortly to confirm
             {form.date && form.time ? ' your requested time' : ''}.</>
@@ -731,7 +731,7 @@ export default function PublicBookingPage() {
         {showForm && (
           <form onSubmit={handleSubmit}>
             <p style={{ fontSize: 13, color: '#666', margin: '0 0 14px' }}>
-              Request a time — {biz?.business_name || 'the salon'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
+              Request a time — {biz?.business_name || 'the shop'} confirms it{biz?.can_text ? ' and texts you' : ' and contacts you'}.
             </p>
             <ContactFields contact={contact} setContact={setContact} />
 
