@@ -96,7 +96,7 @@ export async function POST(req, { params }) {
     || salonHour >= PER_SALON_PER_HOUR) {
     return Response.json({
       error: 'rate_limited',
-      message: "You've reached the chat limit for now — please use the Quick form tab or call the salon.",
+      message: "You've reached the chat limit for now — please use the Quick form tab or call the shop.",
     }, { status: 429 })
   }
   await supabaseAdmin.from('web_chat_hits').insert({ ip_hash: ipHash, stylist_id: stylistId })
