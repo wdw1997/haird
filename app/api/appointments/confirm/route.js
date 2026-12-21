@@ -141,7 +141,7 @@ export async function POST(req) {
     if (!capacity.ok) {
       return Response.json({ error: capacity.reason === 'service_capacity'
         ? `This service has reached its simultaneous limit of ${capacity.limit}.`
-        : `This time has reached the salon-wide simultaneous limit of ${capacity.limit}.`, hasConflict: true }, { status: 409 })
+        : `This time has reached your simultaneous booking limit of ${capacity.limit}.`, hasConflict: true }, { status: 409 })
     }
   } catch (err) {
     console.error('Booking capacity check failed:', err)
