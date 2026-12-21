@@ -44,7 +44,7 @@ export default function ClientsPage() {
   }, [])
 
   const handleExportCsv = () => {
-    const header = ['Name', 'Phone Number', 'Formula History']
+    const header = ['Name', 'Phone Number', 'Cut & Color History']
     const rows = clients.map((c) => [
       csvCell(c.name || ''),
       csvCell(c.phone_number || ''),
@@ -73,7 +73,7 @@ export default function ClientsPage() {
 
   const saveEditFormula = async (clientId, formulaId) => {
     if (!editDraft.formula_text.trim() && !editDraft.notes.trim()) {
-      alert('Formula details or notes cannot both be empty.')
+      alert('Details or notes cannot both be empty.')
       return
     }
     setSavingFormulaId(formulaId)
@@ -100,7 +100,7 @@ export default function ClientsPage() {
 
   const saveNewFormula = async (clientId) => {
     if (!newDraft.formula_text.trim() && !newDraft.notes.trim()) {
-      alert('Please enter formula details or notes.')
+      alert('Please enter the details or notes.')
       return
     }
     setAddingSaving(true)
@@ -141,7 +141,7 @@ export default function ClientsPage() {
           &larr; Back to Home
         </Link>
         <Link href="/record" style={{ fontSize: 14, color: '#111', fontWeight: 600, textDecoration: 'none' }}>
-          + Record / Add Formula &rarr;
+          + Record / Add Note &rarr;
         </Link>
       </div>
 
@@ -200,7 +200,7 @@ export default function ClientsPage() {
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
               >
-                {addingForClientId === c.id ? 'Cancel' : '+ Add Formula'}
+                {addingForClientId === c.id ? 'Cancel' : '+ Add Note'}
               </button>
             </div>
 
@@ -215,7 +215,7 @@ export default function ClientsPage() {
                 />
                 <textarea
                   rows={2}
-                  placeholder="Formula details (e.g. 30g 6/77 + 30g 20 Vol, 30 min)"
+                  placeholder="Details (e.g. skin fade #1 sides #3 top, or 30g 6/77 + 30g 20 Vol, 30 min)"
                   value={newDraft.formula_text}
                   onChange={(e) => setNewDraft({ ...newDraft, formula_text: e.target.value })}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ddd', fontSize: 13, marginBottom: 8, boxSizing: 'border-box' }}
@@ -236,14 +236,14 @@ export default function ClientsPage() {
                     fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
                   }}
                 >
-                  {addingSaving ? 'Saving...' : 'Save Formula'}
+                  {addingSaving ? 'Saving...' : 'Save Note'}
                 </button>
               </div>
             )}
 
             <div style={{ marginTop: 10 }}>
               {sortedFormulas.length === 0 ? (
-                <div style={{ fontSize: 13.5, color: '#888' }}>Formula history: None yet</div>
+                <div style={{ fontSize: 13.5, color: '#888' }}>Cut & color history: None yet</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {sortedFormulas.map((f) => (
@@ -259,7 +259,7 @@ export default function ClientsPage() {
                           />
                           <textarea
                             rows={2}
-                            placeholder="Formula details"
+                            placeholder="Details"
                             value={editDraft.formula_text}
                             onChange={(e) => setEditDraft({ ...editDraft, formula_text: e.target.value })}
                             style={{ width: '100%', padding: '7px 9px', borderRadius: 6, border: '1px solid #ddd', fontSize: 13, marginBottom: 6, boxSizing: 'border-box' }}
