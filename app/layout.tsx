@@ -18,9 +18,9 @@ const geistMono = Geist_Mono({
 const FRAUNCES_CSS = "https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600&display=swap";
 
 export const metadata: Metadata = {
-  title: "Veloceia — AI Front Desk for Salons",
+  title: "Veloceia — AI Front Desk for Barbers & Stylists",
   description:
-    "Veloceia is an AI assistant for salons and stylists: record client formulas by voice, answer booking questions with an AI chat on your booking page, and sync appointments with Google Calendar.",
+    "Veloceia is an AI assistant for barbers and hair stylists: record client cuts and color formulas by voice, answer booking questions with an AI chat on your booking page, and sync appointments with Google Calendar.",
 };
 
 export default function RootLayout({
