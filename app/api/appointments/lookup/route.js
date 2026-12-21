@@ -16,7 +16,7 @@ export async function POST(req) {
   try {
     const { stylistId, phone, bookingCode } = await req.json()
     if (!UUID_RE.test(String(stylistId || ''))) {
-      return Response.json({ error: 'Invalid salon link.' }, { status: 400 })
+      return Response.json({ error: 'Invalid booking link.' }, { status: 400 })
     }
 
     const normalized = normalizeUsPhone(phone)
@@ -83,7 +83,7 @@ export async function POST(req) {
     return Response.json({
       appointments,
       salon: {
-        name: biz?.business_name || 'Salon',
+        name: biz?.business_name || 'Shop',
         phone: biz?.contact_phone || '',
         timezone: biz?.timezone || 'America/New_York',
       },
