@@ -53,7 +53,7 @@ const APPT_TIME_OPTIONS = buildTimeOptions()
 
 const TABS = [
   { id: 'bookings', label: 'Bookings', dot: 'bg-brass' },
-  { id: 'details', label: 'Salon Details', dot: 'bg-oxblood' },
+  { id: 'details', label: 'Business Details', dot: 'bg-oxblood' },
   { id: 'connections', label: 'Connections', dot: 'bg-sage' },
   { id: 'tools', label: 'Tools', dot: 'bg-brass' },
 ]
@@ -66,7 +66,7 @@ const primaryBtn = 'inline-flex items-center justify-center gap-2 rounded-lg bg-
 const ghostBtn = 'inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-[13.5px] font-semibold text-ink transition hover:bg-porcelain'
 const card = 'rounded-xl border border-line bg-white p-5'
 
-const SERVICE_CHIPS = ['Haircut', 'Color', 'Highlights', 'Blowout', 'Cut & Style']
+const SERVICE_CHIPS = ['Haircut', 'Fade', 'Beard trim', 'Kids cut', 'Line-up', 'Color', 'Highlights', 'Blowout', 'Cut & Style']
 const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120, 150, 180]
 
 function parseBusinessHours(raw) {
@@ -894,7 +894,7 @@ function SettingsContent() {
           {activeTab === 'details' && (
             <div className="space-y-7">
               <div>
-                <h3 className={sectionTitle}>About your salon</h3>
+                <h3 className={sectionTitle}>About your business</h3>
                 <p className={`${helper} mb-4`}>What the AI tells customers when they ask where you are or when you're open.</p>
                 <div className="space-y-4">
                   <div>
@@ -928,7 +928,7 @@ function SettingsContent() {
                   <span className={helper}>Price ($) &amp; duration</span>
                 </div>
                 <p className={`${helper} mb-3`}>
-                  Pick a quick service or add your own with its price and duration. Overall salon capacity is controlled under Booking rules below.
+                  Pick a quick service or add your own with its price and duration. Overall capacity is controlled under Booking rules below.
                 </p>
 
                 <div className="flex flex-wrap gap-2 mb-3">
@@ -1079,7 +1079,7 @@ function SettingsContent() {
                     onChange={e => setForm({ ...form, max_concurrent_bookings: e.target.value })}
                   />
                   <p className={`${helper} mt-1`}>
-                    Total guests your salon can serve in overlapping time slots (default 1). For example, enter 2 or 3 if you have multiple stylists, or 2 if one stylist can overlap a cut while another client&apos;s color processes.
+                    Total guests you can serve in overlapping time slots (default 1). For example, enter 2 or 3 if you have multiple stylists, or 2 if one stylist can overlap a cut while another client&apos;s color processes.
                   </p>
                 </div>
                 <div>
@@ -1101,7 +1101,7 @@ function SettingsContent() {
                     return (
                       <div className="mt-2 space-y-1.5">
                         <p className="text-[12.5px] text-mute leading-relaxed">
-                          The terms a client ticks are built from your no-show settings and take priority. This text is what the AI repeats when a client asks, so keep it consistent. It can be left empty: the AI then tells clients to confirm with the salon.
+                          The terms a client ticks are built from your no-show settings and take priority. This text is what the AI repeats when a client asks, so keep it consistent. It can be left empty: the AI then tells clients to confirm with the shop.
                         </p>
                         {mismatch && (
                           <p className="text-[12.5px] text-oxblood leading-relaxed">
@@ -1138,7 +1138,7 @@ function SettingsContent() {
                       </select>
                       <p className={`${helper} mt-1`}>
                         {form.deposit_mode === 'card_on_file'
-                          ? 'You need a page from your own system where a client can save a card (for example in Square or another booking system). Salons that only have a Stripe account usually can only use the deposit option.'
+                          ? 'You need a page from your own system where a client can save a card (for example in Square or another booking system). Shops that only have a Stripe account usually can only use the deposit option.'
                           : 'Clients pay the deposit through a payment link from your own account (Stripe, Square, PayPal...). It is deducted from their bill at the visit.'}
                       </p>
                     </div>
