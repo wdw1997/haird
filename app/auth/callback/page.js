@@ -14,7 +14,7 @@ export default function AuthCallback() {
       if (!existing) {
         await supabase.from('stylists').insert({
           auth_user_id: user.id,
-          name: user.email?.split('@')[0] || 'New Salon',
+          name: user.email?.split('@')[0] || 'New Business',
         })
       }
       router.push('/')
