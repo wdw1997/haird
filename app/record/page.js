@@ -102,7 +102,7 @@ export default function RecordPage() {
   const handleStop = async () => {
     setProcessing(true)
     setStatusTone('neutral')
-    setStatus('🤖 Transcribing & extracting formula draft...')
+    setStatus('🤖 Transcribing & extracting the note draft...')
     try {
       const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
       const formData = new FormData()
@@ -140,8 +140,8 @@ export default function RecordPage() {
       setStatusTone('neutral')
       setStatus(
         data.matchedClientId || selectedClientId
-          ? 'Review and edit the formula below, then click Save Formula.'
-          : '⚠️ AI could not auto-match a client. Please select a client below, review the formula, and click Save Formula.'
+          ? 'Review and edit the details below, then click Save Note.'
+          : '⚠️ AI could not auto-match a client. Please select a client below, review the details, and click Save Note.'
       )
     } catch (err) {
       setStatusTone('error')
@@ -160,13 +160,13 @@ export default function RecordPage() {
     }
     if (!formulaText.trim() && !notes.trim()) {
       setStatusTone('error')
-      setStatus('Please enter formula details or notes.')
+      setStatus('Please enter the details or notes.')
       return
     }
 
     setSaving(true)
     setStatusTone('neutral')
-    setStatus('Saving formula...')
+    setStatus('Saving note...')
     try {
       const { error } = await supabase.from('formulas').insert({
         client_id: selectedClientId,
@@ -181,7 +181,7 @@ export default function RecordPage() {
       }
       const savedClient = clients.find((c) => c.id === selectedClientId)
       setStatusTone('success')
-      setStatus(`✅ Formula saved to ${savedClient?.name || savedClient?.phone_number || 'client'}!`)
+      setStatus(`✅ Note saved to ${savedClient?.name || savedClient?.phone_number || 'client'}!`)
       setTranscript('')
       setDetectedName('')
       setServiceType('')
@@ -189,7 +189,7 @@ export default function RecordPage() {
       setNotes('')
     } catch (err) {
       setStatusTone('error')
-      setStatus('Network error while saving formula.')
+      setStatus('Network error while saving the note.')
     } finally {
       setSaving(false)
     }
@@ -207,9 +207,9 @@ export default function RecordPage() {
           </Link>
         </div>
 
-        <h1 className="text-2xl font-bold text-gray-900">Client Formula Note</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Client Cut & Color Note</h1>
         <p className="text-sm text-gray-500 mt-1">
-          Record a quick voice note to auto-fill, or type and edit the formula directly before saving.
+          Record a quick voice note to auto-fill, or type and edit the details directly before saving.
         </p>
 
         {/* Step 1: Client selector */}
@@ -272,7 +272,7 @@ export default function RecordPage() {
         {/* Step 3: Review / Manual Write & Edit Form */}
         <form onSubmit={handleSaveFormula} className="mt-4 rounded-2xl bg-white p-5 shadow-sm border border-gray-100 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-800">3. Formula Details (Editable)</h2>
+            <h2 className="text-sm font-semibold text-gray-800">3. Cut / Color Details (Editable)</h2>
             {(serviceType || formulaText || notes || transcript) && (
               <button
                 type="button"
@@ -311,18 +311,18 @@ export default function RecordPage() {
               type="text"
               value={serviceType}
               onChange={(e) => setServiceType(e.target.value)}
-              placeholder="e.g. Full Color, Root Touch-up, Balayage + Gloss"
+              placeholder="e.g. Skin Fade + Beard, Haircut, Full Color, Balayage + Gloss"
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm"
             />
           </div>
 
           <div>
-            <label className="text-xs font-medium text-gray-600 mb-1 block">Formula (colors, ratios, developer, time)</label>
+            <label className="text-xs font-medium text-gray-600 mb-1 block">Details (cut: guards, fade, length · color: formula, ratios, developer, time)</label>
             <textarea
               rows={3}
               value={formulaText}
               onChange={(e) => setFormulaText(e.target.value)}
-              placeholder="e.g. Roots: 30g 6/77 + 30g 6% (20 Vol), 30 min; Ends: Shades EQ 09V + 09N (1:1), 15 min"
+              placeholder="e.g. Cut: skin fade, #1 sides, #3 top, line-up. Color: Roots 30g 6/77 + 30g 6% (20 Vol), 30 min"
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm"
             />
           </div>
@@ -343,7 +343,7 @@ export default function RecordPage() {
             disabled={saving || recording || processing}
             className="w-full rounded-xl bg-black py-3 text-sm font-semibold text-white hover:bg-gray-800 transition disabled:opacity-50"
           >
-            {saving ? 'Saving...' : 'Save Formula'}
+            {saving ? 'Saving...' : 'Save Note'}
           </button>
         </form>
       </div>
