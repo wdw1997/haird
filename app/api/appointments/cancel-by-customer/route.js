@@ -60,7 +60,7 @@ export async function POST(req) {
     // One message for both failures, so it does not reveal which part was wrong.
     if (appt.phone_number !== normalized || !codesMatch(extractBookingCode(appt), inputCode)) {
       return Response.json(
-        { error: 'We could not verify this booking. Please check your phone number and booking code, or contact the salon.' },
+        { error: 'We could not verify this booking. Please check your phone number and booking code, or contact the shop.' },
         { status: 403 }
       )
     }
