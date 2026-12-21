@@ -255,7 +255,7 @@ export async function POST(req, { params }) {
         if (tokenNow?.google_cal_refresh_token_encrypted) {
           return Response.json(
             {
-              error: 'We could not verify the salon calendar right now. Please try again shortly.'
+              error: 'We could not verify the shop calendar right now. Please try again shortly.'
             },
             { status: 503 }
           )
@@ -264,7 +264,7 @@ export async function POST(req, { params }) {
       } else if (!isSlotFree(busy, startISO, endISO, maxConcurrent)) {
         return Response.json(
           {
-            error: "This time has reached the salon's simultaneous booking limit. Please choose another time.",
+            error: "This time has reached the shop's simultaneous booking limit. Please choose another time.",
             hasConflict: true
           },
           { status: 409 }
@@ -278,7 +278,7 @@ export async function POST(req, { params }) {
 
       return Response.json(
         {
-          error: 'We could not verify the salon calendar right now. Please try again shortly.'
+          error: 'We could not verify the shop calendar right now. Please try again shortly.'
         },
         { status: 503 }
       )
