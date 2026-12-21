@@ -70,7 +70,8 @@ export async function POST(req) {
       file: audioFile,
       model: STT_MODEL,
       prompt: [
-        'Hair salon voice memo recording hair color formulas, ratios, developer volumes, and processing times.',
+        'Voice memo from a barber or hair stylist recording haircut details or hair color formulas.',
+        'Cut terms: skin fade, low fade, mid fade, high fade, taper, scissor cut, buzz cut, crew cut, line-up, edge-up, beard trim, number one guard, #1, #2, #3, #4, grade 1, length on top, blend, texturize.',
         'Common terms and formats: 6/77, 7/1, 8/0, 9/16, 0/00, 7N, 8V, 09V, 09N, 10 volume, 20 volume, 30 volume, 40 volume,',
         '3%, 6%, 9%, 12% developer, 1:1, 1:1.5, 1:2 ratio, 30g, 45g, 60g, gloss, toner, root smudge, shadow root,',
         'highlights, babylights, balayage, bleach, lightener, Olaplex, K18, Shades EQ, Wella Koleston, L\'Oreal Majirel.',
@@ -85,12 +86,14 @@ export async function POST(req) {
       messages: [
         {
           role: 'system',
-          content: `You are a professional hairdressing assistant responsible for extracting hair color/formula information from a voice transcript and returning JSON:
+          content: `You are a professional barbering and hairdressing assistant. Extract the details of a haircut OR a hair color service from a voice transcript and return JSON:
 {"customer_name": "customer name", "service_type": "service type", "formula": "formula details", "notes": "notes"}
 Rules:
+- "formula" is the MAIN details box. For a color service put the formula there (colors, ratios, developer, times). For a haircut put the cut details there (clipper guard numbers, fade type and height, lengths, line-up, beard shaping). Never leave "formula" empty when such details were spoken.
+- "notes" is only for preferences and remarks (for example "sensitive around the ears", "likes a natural hairline", "porous ends").
 - Only extract information explicitly mentioned in the transcript; leave unmentioned fields as an empty string ""; do not invent details.
-- Normalize obvious speech-to-text homophones in hairdressing terms (e.g., "twenty volume" -> "20 Vol", "six percent" -> "6%", "one to one point five" -> "1:1.5", "thirty grams" -> "30g") while preserving the exact numbers spoken.
-- Keep the original language (Chinese or English or mixed) used by the stylist for formula details and notes.
+- Normalize obvious speech-to-text homophones in hairdressing terms (e.g., "number one guard" -> "#1 guard", "twenty volume" -> "20 Vol", "six percent" -> "6%", "one to one point five" -> "1:1.5", "thirty grams" -> "30g") while preserving the exact numbers spoken.
+- Keep the original language (Chinese or English or mixed) used by the barber or stylist for the details and notes.
 ${priorFormulasContext ? `- ${priorFormulasContext}` : ''}`,
         },
         { role: 'user', content: text },
