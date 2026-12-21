@@ -49,7 +49,7 @@ export default function AdminPage() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
         <div style={card}>
-          <div style={{ fontSize: 12, color: '#888' }}>Total Salons</div>
+          <div style={{ fontSize: 12, color: '#888' }}>Total Businesses</div>
           <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.totalStylists}</div>
         </div>
         <div style={card}>
@@ -88,7 +88,7 @@ export default function AdminPage() {
       )}
 
       <div style={card}>
-        <h2 style={{ fontSize: 16, marginTop: 0, marginBottom: 12 }}>All Salons</h2>
+        <h2 style={{ fontSize: 16, marginTop: 0, marginBottom: 12 }}>All Businesses</h2>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
