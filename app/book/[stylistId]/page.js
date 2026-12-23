@@ -148,6 +148,30 @@ function DepositCard({ stylistId, phone, deposit, initialLink = null }) {
   )
 }
 
+function LineCard({ stylistId, allowRemote }) {
+  return (
+    <div style={{ width: '100%', marginTop: 8, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: '#fff', fontSize: 13, color: '#333' }}>
+      {allowRemote
+        ? <>Want a spot? <a href={`/line/${stylistId}`} style={{ color: '#2563eb', fontWeight: 600 }}>Join the walk-in line</a>. You add yourself; the assistant can&apos;t do it for you.</>
+        : <>To join the walk-in line, scan the QR code at the shop.</>}
+    </div>
+  )
+}
+
+function LineBanner({ stylistId }) {
+  const [line, setLine] = useState(null)
+  useEffect(() => {
+    fetch(`/api/queue/${stylistId}`).then(r => (r.ok ? r.json() : null)).then(setLine).catch(() => {})
+  }, [stylistId])
+  if (line?.state !== 'open') return null
+  return (
+    <p style={{ fontSize: 14, margin: '12px 0 0' }}>
+      Walk-ins: {line.ahead} waiting, about {line.estimate.low}–{line.estimate.high} min (estimate).{' '}
+      <a href={`/line/${stylistId}`} style={{ color: '#2563eb', fontWeight: 600 }}>{line.allow_remote ? 'Join the line' : 'See the line'}</a>
+    </p>
+  )
+}
+
 function ChatBox({ stylistId, biz, contact, setContact }) {
   const [sessionId] = useState(() => crypto.randomUUID())
   const [started, setStarted] = useState(false)
@@ -187,7 +211,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
         if (res.status === 403) setUnavailable(true)
         setMessages(prev => [...prev, { role: 'system', text: data.message || data.error || 'Something went wrong. Please try again.' }])
       } else {
-        setMessages(prev => [...prev, { role: 'assistant', text: data.reply, deposit: data.deposit || null }])
+        setMessages(prev => [...prev, { role: 'assistant', text: data.reply, deposit: data.deposit || null, queue: data.queue || null }])
         if (data.requested) setRequested(data.deposit ? 'deposit' : data.confirmed ? 'confirmed' : true)
       }
     } catch {
@@ -221,6 +245,7 @@ function ChatBox({ stylistId, biz, contact, setContact }) {
               color: m.role === 'customer' ? 'white' : m.role === 'system' ? '#92400e' : '#111',
               border: m.role === 'assistant' ? '1px solid #e5e5e5' : 'none',
             }}>{m.text}</div>
+            {m.queue && <LineCard stylistId={stylistId} allowRemote={m.queue.allowRemote} />}
             {m.deposit && (
               <div style={{ width: '100%' }}>
                 <DepositCard stylistId={stylistId} phone={contact.phone} deposit={m.deposit} />
@@ -703,6 +728,8 @@ export default function PublicBookingPage() {
           🕒 {biz.business_hours}
         </p>
       )}
+
+      <LineBanner stylistId={stylistId} />
 
       {biz?.services?.length > 0 && (
         <div style={{ margin: '16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
