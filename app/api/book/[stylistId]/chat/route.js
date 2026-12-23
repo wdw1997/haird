@@ -6,6 +6,7 @@ import { isWebChatEnabled } from '@/lib/web-chat'
 import { normalizeUsPhone } from '@/lib/phone'
 import { matchSimpleQuestion } from '@/lib/templates'
 import { redactCardNumbers } from '@/lib/redact'
+import { waitReply } from '@/lib/queue'
 
 export const dynamic = 'force-dynamic'
 const CHANNEL = 'web'
@@ -132,6 +133,15 @@ export async function POST(req, { params }) {
   await supabaseAdmin.from('messages').insert({
     stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'inbound', body: message,
   })
+
+  // Walk-in wait questions get a fixed, server-computed answer: no AI call, no quota.
+  const wait = await waitReply(supabaseAdmin, stylistId, message)
+  if (wait) {
+    await supabaseAdmin.from('messages').insert({
+      stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: wait.reply,
+    })
+    return Response.json({ reply: wait.reply, queue: wait.queue, requested: false })
+  }
 
   // Plain lookups (hours, address, phone) are answered straight from the salon's
   // settings: no AI call, nothing deducted from the monthly allowance.
