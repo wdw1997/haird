@@ -6,7 +6,7 @@ export default function PrivacyPage() {
         <Link href="/" className="text-sm font-medium text-zinc-400 hover:text-black mb-8 inline-block">← Back to Home</Link>
         <h1 className="text-3xl font-bold mb-8">Privacy Policy</h1>
         <div className="prose prose-zinc text-zinc-600 space-y-6">
-          <p>Last updated: December 21, 2026</p>
+          <p>Last updated: December 23, 2026</p>
           <p>Welcome to Veloceia ("Veloceia," "we," "us," or "our"). Veloceia is an AI-powered scheduling and client-communication platform for barbershops, hair salons, independent stylists and other service businesses. This website and the Veloceia services (the "Service") are operated and legally owned by Xinwei (Tongxiang) E-Commerce Co., Ltd.</p>
           <p>This Privacy Policy explains what information we collect, how we use it, and the choices you have regarding your information.</p>
 
@@ -17,6 +17,7 @@ export default function PrivacyPage() {
           <p><strong>SMS communications.</strong> We collect the content and metadata of text messages sent and received through the Service, including appointment notifications sent on your behalf, opt-out and help requests (such as STOP and HELP), and, where enabled, AI-generated replies and client responses. We also record the consent a person gives to receive text messages when they submit a booking request.</p>
           <p><strong>Google Calendar data.</strong> If you connect Google Calendar, we access your calendar events and free/busy availability solely to schedule, update, check conflicts for, and cancel appointments on your behalf.</p>
           <p><strong>No-show protection records.</strong> If a business turns on deposits or cards on file, then for each booking where it applies we record the date and time the client agreed to the rules, the exact wording shown, the booking details, the client&apos;s phone number, and technical information (IP address and browser type). We also record when a business marks a booking as a no-show and the decision the business makes. We never receive or store card numbers. No-show records are kept separately for each business and are not shared with other businesses. We collect IP addresses and device information strictly for fraud prevention, security, and keeping an audit trail of booking agreements, and retain them only as long as needed to resolve disputes.</p>
+          <p><strong>Walk-in line.</strong> If you join a business&apos;s walk-in line, we collect your name, phone number, the service you want, the number of people, and the times you joined and were served. The business uses this to run its line. No text messages are sent for the line. Line records are automatically deleted after about 7 days.</p>
           <p><strong>Usage information.</strong> We may collect information about how you access and use the Service, such as login timestamps, device/browser type, and IP address.</p>
 
           <h2 className="text-xl font-semibold text-black mt-8">2. How We Use Your Information</h2>
