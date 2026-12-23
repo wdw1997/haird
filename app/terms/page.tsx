@@ -6,7 +6,7 @@ export default function TermsPage() {
         <Link href="/" className="text-sm font-medium text-zinc-400 hover:text-black mb-8 inline-block">← Back to Home</Link>
         <h1 className="text-3xl font-bold mb-8">Terms of Service</h1>
         <div className="prose prose-zinc text-zinc-600 space-y-6">
-          <p>Last updated: December 21, 2026</p>
+          <p>Last updated: December 23, 2026</p>
           <p>Welcome to Veloceia. This website and the Veloceia services are operated and legally owned by Xinwei (Tongxiang) E-Commerce Co., Ltd. (the "Company," "we," "us," or "our").</p>
           <h2 className="text-xl font-semibold text-black mt-8">1. Acceptance of Terms</h2>
           <p>By accessing and using Veloceia (the "Service"), you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the Service.</p>
@@ -31,10 +31,13 @@ export default function TermsPage() {
           <p>If you are a business using this feature, you agree that: (a) you alone decide whether to keep, charge, refund or waive each amount; (b) you are responsible for complying with the laws that apply to your business and for the amounts you choose; (c) you are responsible for any chargebacks, bank fees and refund claims relating to payments you collect; (d) your own payment page must show your clients the same authorization wording that our booking page shows; and (e) you will indemnify Veloceia against claims arising from the deposits and charges you choose to collect.</p>
           <p>Veloceia keeps a record of what a client agreed to (the date and time, the wording shown, the booking, and technical information such as IP address and browser type) and of the decisions a business records, so that the business can show them to its bank or payment provider. Keeping these records does not make Veloceia responsible for any payment.</p>
 
-          <h2 className="text-xl font-semibold text-black mt-8">6. Contact Information</h2>
+          <h2 className="text-xl font-semibold text-black mt-8">6. Walk-in Line</h2>
+          <p>Businesses can offer an online walk-in line. Wait times and positions are estimates only and may change. Joining the line does not guarantee a time or a service. Customers with appointments may be served first, and the business may reorder, skip or remove entries, or pause or close its line at any time.</p>
+
+          <h2 className="text-xl font-semibold text-black mt-8">7. Contact Information</h2>
           <p>If you have any questions about these Terms, please contact us at <strong>support@veloceia.com</strong>.</p>
 
-          <h2 className="text-xl font-semibold text-black mt-8">7. Company Information</h2>
+          <h2 className="text-xl font-semibold text-black mt-8">8. Company Information</h2>
           <p>
             Xinwei (Tongxiang) E-Commerce Co., Ltd. (operating as Veloceia)<br />
             No. 55 Xujiahuan, Jinniu Sector, Wuzhen,<br />
