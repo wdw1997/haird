@@ -286,6 +286,9 @@ function HomeContent() {
             <Link href="/record" className="flex items-center justify-center gap-3 rounded-2xl bg-black p-4 text-base font-medium text-white shadow-md transition-transform hover:scale-[1.01] active:scale-95">
               <span className="text-xl">🎙️</span> Record Notes
             </Link>
+            <Link href="/queue" className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95">
+              <span className="text-xl">💈</span> Walk-in Line
+            </Link>
             <Link href="/clients" className="flex items-center justify-center gap-3 rounded-2xl bg-white border border-gray-200 p-4 text-base font-medium text-gray-900 shadow-sm transition-transform hover:scale-[1.01] active:scale-95">
               <span className="text-xl">👥</span> Client List
             </Link>
