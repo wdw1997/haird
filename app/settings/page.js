@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { formatCents, DEPOSIT_REASON_LABELS, OWNER_AGREEMENT_TEXT } from '@/lib/deposit'
 import { useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
+import WalkInSettings from './WalkInSettings'
 
 const TIMEZONES = [
   { value: 'America/New_York', label: 'Eastern (New York)' },
@@ -107,7 +108,7 @@ function normalizeServicesForForm(rawServices) {
 
 function SettingsContent() {
   const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState('bookings')
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') === 'tools' ? 'tools' : 'bookings')
   const [stylistId, setStylistId] = useState(null)
   const [form, setForm] = useState({
     business_name: '', address: '', contact_phone: '',
@@ -1295,6 +1296,8 @@ function SettingsContent() {
 
           {activeTab === 'tools' && (
             <div className="space-y-4">
+              <WalkInSettings />
+
               <div className={card}>
                 <h3 className={`${sectionTitle} mb-1`}>💬 Try your AI assistant</h3>
                 <p className={`${helper} mb-3.5`}>
