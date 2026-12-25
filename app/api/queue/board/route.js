@@ -18,8 +18,6 @@ export async function GET(req) {
   const { supabaseAdmin, stylist, error } = await requireOwner(req)
   if (error) return error
   try {
-    await supabaseAdmin.from('queue_tickets').delete().eq('stylist_id', stylist.id)
-      .lt('queue_date', new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10))
     const line = await loadLine(supabaseAdmin, stylist.id)
     return Response.json({
       stylistId: stylist.id,
@@ -80,6 +78,16 @@ export async function POST(req) {
       return fail('Unknown action')
     }
     if (result.error) throw result.error
+    void (async () => {
+      try {
+        const { error: cleanupError } = await supabaseAdmin.from('queue_tickets').delete()
+          .eq('stylist_id', stylist.id)
+          .lt('queue_date', new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10))
+        if (cleanupError) console.error('[queue cleanup] old tickets:', cleanupError)
+      } catch (err) {
+        console.error('[queue cleanup] old tickets:', err)
+      }
+    })()
     return Response.json({ ok: true })
   } catch (err) {
     console.error('[queue action]', err)
