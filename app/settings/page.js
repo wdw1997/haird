@@ -581,6 +581,15 @@ function SettingsContent() {
   const hasServices = services.some(s => s.name.trim().length > 0)
   const bookingUrl = stylistId && typeof window !== 'undefined' ? `${window.location.origin}/book/${stylistId}` : ''
 
+  const jumpToTools = (event, targetId) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    event.preventDefault()
+    setActiveTab('tools')
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }))
+  }
+
   return (
     <div className="min-h-screen bg-porcelain">
       <div className="mx-auto max-w-2xl px-5 py-10 md:py-14">
@@ -628,6 +637,12 @@ function SettingsContent() {
 
           {activeTab === 'bookings' && (
             <div className="space-y-5">
+        {/* Shortcuts to the existing Tools tab entries */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 text-[13px]">
+          <span className="font-semibold text-ink">Quick links:</span>
+          <a href="/settings?tab=tools#manual-appointment" onClick={e => jumpToTools(e, 'manual-appointment')} className="text-oxblood underline hover:text-oxblood-dark">Manually add appointment</a>
+          <a href="/settings?tab=tools#walk-in-settings" onClick={e => jumpToTools(e, 'walk-in-settings')} className="text-oxblood underline hover:text-oxblood-dark">Walk-in line</a>
+        </div>
         {/* Pending requests */}
         {pendingRequests.length > 0 && (
           <div className="rounded-xl border border-oxblood/25 bg-oxblood/5 p-5">
@@ -1296,7 +1311,9 @@ function SettingsContent() {
 
           {activeTab === 'tools' && (
             <div className="space-y-4">
-              <WalkInSettings />
+              <div id="walk-in-settings" className="scroll-mt-4">
+                <WalkInSettings />
+              </div>
 
               <div className={card}>
                 <h3 className={`${sectionTitle} mb-1`}>💬 Try your AI assistant</h3>
@@ -1306,7 +1323,7 @@ function SettingsContent() {
                 <Link href="/demo" className={primaryBtn}>Open Demo Chat →</Link>
               </div>
 
-              <div className={card}>
+              <div id="manual-appointment" className={`${card} scroll-mt-4`}>
                 <h3 className={`${sectionTitle} mb-1`}>📞 Manually add appointment</h3>
                 <p className={`${helper} mb-3.5`}>For customers who phone or walk in. Add their number to save them to your client list.</p>
                 <div className="space-y-3">
