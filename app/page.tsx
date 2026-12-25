@@ -374,6 +374,7 @@ function HomeContent() {
         <p className="text-lg md:text-xl text-zinc-500 max-w-2xl mx-auto mb-10">
           Veloceia is your smart voice & AI chat assistant for barbers and hair stylists.
           Record every cut and color with your voice, let an AI assistant answer your clients' questions on your booking page, and sync your appointments seamlessly with Google Calendar.
+          Take online bookings and manage a live walk-in queue from the same place.
         </p>
         <Link href="/login" className="inline-block bg-black text-white px-8 py-4 rounded-full font-medium hover:scale-105 transition-transform duration-300">
           Start for Free
@@ -529,6 +530,31 @@ function HomeContent() {
                 <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Ready
                 </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-zinc-100 p-8">
+            <h3 className="font-bold text-lg text-zinc-900 mb-2">Walk-in Line / Live Queue</h3>
+            <p className="text-zinc-500 text-sm leading-relaxed mb-6">
+              Let walk-ins join from their phone and follow their place in line in real time. No app, no guesswork — just a smoother shop.
+            </p>
+            <div className="rounded-xl bg-zinc-50 p-4">
+              <div className="flex justify-between items-center mb-3">
+                <span className="text-xs font-semibold text-zinc-700">Live queue</span>
+                <span className="text-xs text-zinc-400">3 waiting</span>
+              </div>
+              <div className="space-y-2">
+                <div className="flex justify-between items-center bg-white rounded-lg px-3 py-2.5 border border-zinc-100">
+                  <span className="text-xs text-zinc-700">001 · Haircut</span>
+                  <span className="text-xs font-semibold text-zinc-800">Next up</span>
+                </div>
+                <div className="flex justify-between items-center bg-white rounded-lg px-3 py-2.5 border border-zinc-100">
+                  <span className="text-xs text-zinc-700">002 · In the chair</span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Serving
+                  </span>
+                </div>
               </div>
             </div>
           </div>
