@@ -654,7 +654,18 @@ export default function PublicBookingPage() {
   }
 
   if (loading) {
-    return <div style={{ padding: 40, textAlign: 'center', color: '#666' }}>Loading...</div>
+    return (
+      <div role="status" aria-label="Loading booking page" style={{ maxWidth: 480, margin: '0 auto', padding: '40px 24px' }}>
+        <div className="animate-pulse">
+          <div style={{ width: 86, height: 18, borderRadius: 6, background: '#e5e5e5', marginBottom: 16 }} />
+          <div style={{ width: '62%', height: 30, borderRadius: 8, background: '#e5e5e5', marginBottom: 10 }} />
+          <div style={{ width: '45%', height: 14, borderRadius: 6, background: '#eeeeee', marginBottom: 24 }} />
+          <div style={{ height: 42, borderRadius: 10, background: '#f1f1f1', marginBottom: 14 }} />
+          <div style={{ height: 132, borderRadius: 16, background: '#f1f1f1', marginBottom: 12 }} />
+          <div style={{ height: 44, borderRadius: 10, background: '#f1f1f1' }} />
+        </div>
+      </div>
+    )
   }
 
   if (loadFailed) {
