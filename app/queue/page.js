@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase-client'
+import { formatWaitingTime } from '@/lib/queue-wait.mjs'
 
 const big = 'rounded-lg px-4 py-3 text-[15px] font-semibold disabled:opacity-50'
 const solid = `${big} bg-oxblood text-porcelain`
@@ -31,6 +32,7 @@ export default function QueueBoard() {
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState(EMPTY)
   const [now, setNow] = useState(0)
+  const [copied, setCopied] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -47,6 +49,11 @@ export default function QueueBoard() {
     return () => clearInterval(timer)
   }, [load])
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000)
+    return () => clearInterval(timer)
+  }, [])
+
   const act = async (action, extra = {}) => {
     setBusy(true)
     setMessage('')
@@ -60,6 +67,16 @@ export default function QueueBoard() {
     await load()
     setBusy(false)
     return ok
+  }
+
+  const copyBookingLink = async () => {
+    if (!data?.stylistId) return
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/book/${data.stylistId}`)
+      setCopied(true)
+    } catch {
+      setMessage('Could not copy the booking link.')
+    }
   }
 
   if (message === 'login') {
@@ -77,6 +94,9 @@ export default function QueueBoard() {
           <h1 className="font-display text-[26px] font-semibold">Walk-in line</h1>
           <span className="space-x-3 text-[13px] underline"><Link href="/">Home</Link><Link href="/settings?tab=tools">Settings and QR code</Link></span>
         </div>
+        <button type="button" disabled={!data?.stylistId} onClick={copyBookingLink} className={`${ghost} w-full`}>
+          {copied ? 'Booking link copied ✓' : 'Copy booking link'}
+        </button>
         {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-[14px] text-amber-900">{message}</p>}
         {!data ? <p className="text-mute">Loading...</p> : (
           <>
@@ -100,6 +120,10 @@ export default function QueueBoard() {
                       <div className="font-display text-[24px] font-semibold tracking-widest">{t.code}</div>
                       <div className={`text-[12px] ${late(t) ? 'font-semibold text-red-700' : 'text-mute'}`}>{late(t) ? 'Late, your call' : LABEL[t.status]}</div>
                     </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline justify-between gap-3">
+                    <span className="whitespace-nowrap text-[12px] font-semibold uppercase tracking-wide text-mute">Waiting Time</span>
+                    <span className="whitespace-nowrap text-[15px] font-semibold tabular-nums">{formatWaitingTime(t, now)}</span>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {['waiting', 'called'].includes(t.status) && <button disabled={busy} className={solid} onClick={() => act('start', { id: t.id })}>Start cut</button>}
