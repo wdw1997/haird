@@ -3,12 +3,81 @@ import { useState, useRef, useEffect, useMemo } from 'react'
 import { supabase } from '@/lib/supabase-client'
 import Link from 'next/link'
 
+// Hard recording limit: 3 minutes. Elapsed time is measured with Date.now() so
+// background-tab timer throttling can never drift the countdown.
+const MAX_RECORD_SECONDS = 180
+// Prominent warning once this many seconds (or fewer) remain.
+const WARN_REMAINING_SECONDS = 30
+// Minimum viable recording: shorter than 1s OR smaller than this many bytes is
+// treated as empty and is never uploaded (protects quota from blank recordings).
+const MIN_RECORD_MILLIS = 1000
+const MIN_RECORD_BYTES = 2048
+
+// Preferred MIME types, best-first. If none is supported we fall back to the
+// browser default (new MediaRecorder(stream) with no options).
+const MIME_CANDIDATES = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/mp4',
+  'audio/aac',
+]
+
+function pickMimeType() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return ''
+  for (const mime of MIME_CANDIDATES) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime
+  }
+  return ''
+}
+
+// Map the ACTUAL recorded MIME type to a file extension. Never hardcode webm:
+// iPhone/Safari record audio/mp4, for example.
+function extensionForMime(mimeType) {
+  const mime = (mimeType || '').toLowerCase()
+  if (mime.includes('mp4')) return 'mp4'
+  if (mime.includes('mpeg') || mime.includes('mp3')) return 'mp3'
+  if (mime.includes('aac')) return 'aac'
+  if (mime.includes('ogg')) return 'ogg'
+  if (mime.includes('wav')) return 'wav'
+  return 'webm'
+}
+
+function formatMMSS(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds))
+  const mm = String(Math.floor(s / 60)).padStart(2, '0')
+  const ss = String(s % 60).padStart(2, '0')
+  return `${mm}:${ss}`
+}
+
+// Merge service types token-by-token (split on '+'), dedupe case-insensitively,
+// and rejoin with ' + ' so a new recognition never overwrites manual edits.
+function mergeServiceTypes(existing, incoming) {
+  const tokens = []
+  const parts = [...String(existing || '').split('+'), ...String(incoming || '').split('+')]
+  for (const raw of parts) {
+    const token = raw.trim()
+    if (!token) continue
+    if (!tokens.some((t) => t.toLowerCase() === token.toLowerCase())) tokens.push(token)
+  }
+  return tokens.join(' + ')
+}
+
+// Append new draft text below existing draft text with a single newline.
+function appendDraftText(existing, incoming) {
+  const prev = (existing || '').trimEnd()
+  const next = (incoming || '').trim()
+  if (!prev) return next
+  if (!next) return prev
+  return `${prev}\n${next}`
+}
+
 export default function RecordPage() {
   const [recording, setRecording] = useState(false)
   const [processing, setProcessing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   const [statusTone, setStatusTone] = useState('neutral') // 'neutral' | 'success' | 'error'
+  const [timeLeft, setTimeLeft] = useState(MAX_RECORD_SECONDS)
 
   const [clients, setClients] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -23,6 +92,31 @@ export default function RecordPage() {
 
   const mediaRecorderRef = useRef(null)
   const chunksRef = useRef([])
+  const streamRef = useRef(null)
+  const timerRef = useRef(null)
+  const recordingStartedAtRef = useRef(0)
+  const stoppedByLimitRef = useRef(false)
+  const cancelledRef = useRef(false)
+  const warnedRef = useRef(false)
+
+  // Unmount cleanup: mark cancelled so a late onstop never uploads, clear the
+  // countdown timer, stop the recorder and release every MediaStream track.
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true
+      if (timerRef.current) {
+        clearInterval(timerRef.current)
+        timerRef.current = null
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop()
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop())
+        streamRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     (async () => {
@@ -63,50 +157,183 @@ export default function RecordPage() {
     return phone ? `${name} (${phone})` : name
   }
 
+  const clearRecordingTimer = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+  }
+
+  const releaseStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+    }
+  }
+
   const startRecording = async () => {
+    cancelledRef.current = false
+    stoppedByLimitRef.current = false
+    warnedRef.current = false
+
+    // Feature detection first so unsupported browsers (e.g. old Safari on an
+    // iPhone 8) get a clear message instead of an uncaught exception.
+    if (!navigator?.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setStatusTone('error')
+      setStatus('Voice recording is not supported in this browser. Please use a newer browser or type the details manually.')
+      return
+    }
+
+    let stream
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
         },
       })
-      const recorder = new MediaRecorder(stream)
-      chunksRef.current = []
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data)
-      }
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop())
-        handleStop()
-      }
-      recorder.start()
-      mediaRecorderRef.current = recorder
-      setRecording(true)
-      setStatusTone('neutral')
-      setStatus('🎙️ Recording... speak the client name, service, color codes, developer & ratios.')
     } catch (err) {
       setStatusTone('error')
       setStatus('Microphone access denied or unavailable.')
+      return
     }
+    streamRef.current = stream
+
+    let recorder
+    try {
+      // Probe the best supported MIME type; fall back to the browser default.
+      const mimeType = pickMimeType()
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop())
+      if (streamRef.current === stream) streamRef.current = null
+      setStatusTone('error')
+      setStatus('Voice recording is not supported on this device.')
+      return
+    }
+
+    chunksRef.current = []
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunksRef.current.push(e.data)
+    }
+    recorder.onstop = () => {
+      // Always release this recording's tracks first.
+      stream.getTracks().forEach((t) => t.stop())
+      if (streamRef.current === stream) streamRef.current = null
+      // A newer recording already replaced this one — ignore this stale stop so
+      // we never touch the new recording's state.
+      if (mediaRecorderRef.current !== recorder) return
+      clearRecordingTimer()
+      // Cancelled recordings are discarded right here: no upload, no quota.
+      if (cancelledRef.current) {
+        cancelledRef.current = false
+        chunksRef.current = []
+        setProcessing(false)
+        setStatusTone('neutral')
+        setStatus('Recording cancelled — nothing was saved.')
+        return
+      }
+      handleStop()
+    }
+    recorder.onerror = () => {
+      stream.getTracks().forEach((t) => t.stop())
+      if (streamRef.current === stream) streamRef.current = null
+      if (mediaRecorderRef.current !== recorder) return
+      clearRecordingTimer()
+      chunksRef.current = []
+      setRecording(false)
+      setStatusTone('error')
+      setStatus('Recording error — please try again.')
+    }
+
+    mediaRecorderRef.current = recorder
+    recordingStartedAtRef.current = Date.now()
+    setTimeLeft(MAX_RECORD_SECONDS)
+    recorder.start()
+    setRecording(true)
+    setStatusTone('neutral')
+    setStatus('🎙️ Recording... speak the client name, service, color codes, developer & ratios.')
+
+    // Countdown driven by Date.now() elapsed time, so background-tab throttling
+    // cannot drift the timer. The interval only refreshes the display and
+    // enforces the 3-minute limit.
+    clearRecordingTimer()
+    timerRef.current = setInterval(() => {
+      const elapsedMs = Date.now() - recordingStartedAtRef.current
+      const remaining = Math.max(0, MAX_RECORD_SECONDS - Math.floor(elapsedMs / 1000))
+      setTimeLeft(remaining)
+
+      if (remaining > 0 && remaining <= WARN_REMAINING_SECONDS && !warnedRef.current) {
+        warnedRef.current = true
+        setStatusTone('neutral')
+        setStatus('⚠️ Only 30 seconds left — recording will stop automatically. Please finish your note.')
+      }
+
+      if (remaining <= 0) {
+        clearRecordingTimer()
+        stoppedByLimitRef.current = true
+        const rec = mediaRecorderRef.current
+        if (rec && rec.state !== 'inactive') rec.stop()
+        setRecording(false)
+      }
+    }, 500)
   }
 
   const stopRecording = () => {
+    clearRecordingTimer()
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop()
     }
     setRecording(false)
   }
 
+  const cancelRecording = () => {
+    cancelledRef.current = true
+    clearRecordingTimer()
+    const recorder = mediaRecorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      // onstop sees cancelledRef.current and discards everything without upload.
+      recorder.stop()
+    } else {
+      // Recorder already stopped — clean up synchronously.
+      releaseStream()
+      chunksRef.current = []
+      cancelledRef.current = false
+    }
+    setRecording(false)
+    setStatusTone('neutral')
+    setStatus('Recording cancelled — nothing was saved.')
+  }
+
   const handleStop = async () => {
+    const limitNotice = stoppedByLimitRef.current
+      ? '已达 3 分钟上限，已保留前段录音，可继续追加。'
+      : ''
+    stoppedByLimitRef.current = false
+    clearRecordingTimer()
+
+    const durationMs = recordingStartedAtRef.current ? Date.now() - recordingStartedAtRef.current : 0
+    // Use the ACTUAL recorded MIME type (Safari records audio/mp4, Chrome
+    // audio/webm) and its matching extension — never hardcode audio/webm.
+    const mimeType = mediaRecorderRef.current?.mimeType || 'audio/webm'
+    const blob = new Blob(chunksRef.current, { type: mimeType })
+
+    // Minimum viable recording: under 1 second OR under 2 KB is treated as empty.
+    // Skip the API entirely so a blank recording can never consume quota.
+    if (durationMs < MIN_RECORD_MILLIS || blob.size < MIN_RECORD_BYTES) {
+      chunksRef.current = []
+      setStatusTone('error')
+      setStatus('The recording is too short or empty — please record again.')
+      return
+    }
+
     setProcessing(true)
     setStatusTone('neutral')
     setStatus('🤖 Transcribing & extracting the note draft...')
     try {
-      const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
       const formData = new FormData()
-      formData.append('audio', blob, 'recording.webm')
+      formData.append('audio', blob, `recording.${extensionForMime(mimeType)}`)
       if (selectedClientId) formData.append('clientId', selectedClientId)
 
       const { data: { session } } = await supabase.auth.getSession()
@@ -130,22 +357,30 @@ export default function RecordPage() {
       const ext = data.extracted || {}
       setTranscript(data.transcript || '')
       setDetectedName(ext.customer_name || '')
-      if (ext.service_type) setServiceType(ext.service_type)
-      if (ext.formula) setFormulaText(ext.formula)
-      if (ext.notes) setNotes(ext.notes)
+      // Append-merge into existing drafts instead of overwriting manual edits:
+      // service types are deduped and joined with ' + ', formula/notes are
+      // appended with a newline. The Clear fields button remains for full reset.
+      if (ext.service_type) {
+        setServiceType((prev) => mergeServiceTypes(prev, ext.service_type))
+      }
+      if (ext.formula) {
+        setFormulaText((prev) => appendDraftText(prev, ext.formula))
+      }
+      if (ext.notes) {
+        setNotes((prev) => appendDraftText(prev, ext.notes))
+      }
       if (!selectedClientId && data.matchedClientId) {
         setSelectedClientId(data.matchedClientId)
       }
 
+      const reviewStatus = data.matchedClientId || selectedClientId
+        ? 'Review and edit the details below, then click Save Note.'
+        : '⚠️ AI could not auto-match a client. Please select a client below, review the details, and click Save Note.'
       setStatusTone('neutral')
-      setStatus(
-        data.matchedClientId || selectedClientId
-          ? 'Review and edit the details below, then click Save Note.'
-          : '⚠️ AI could not auto-match a client. Please select a client below, review the details, and click Save Note.'
-      )
+      setStatus(limitNotice ? `${limitNotice} ${reviewStatus}` : reviewStatus)
     } catch (err) {
       setStatusTone('error')
-      setStatus('Network error while processing audio.')
+      setStatus(limitNotice ? `${limitNotice} Network error while processing audio.` : 'Network error while processing audio.')
     } finally {
       setProcessing(false)
     }
@@ -258,6 +493,25 @@ export default function RecordPage() {
           >
             {recording ? 'Stop' : processing ? 'Working...' : 'Record'}
           </button>
+
+          {recording && (
+            <div className={`mt-3 text-sm font-semibold tabular-nums ${timeLeft <= WARN_REMAINING_SECONDS ? 'text-red-600' : 'text-gray-700'}`}>
+              ⏱ {formatMMSS(timeLeft)}
+              <span className="ml-1 text-xs font-medium">
+                {timeLeft <= WARN_REMAINING_SECONDS ? '— auto-stop soon, please finish your note' : 'remaining'}
+              </span>
+            </div>
+          )}
+
+          {recording && (
+            <button
+              type="button"
+              onClick={cancelRecording}
+              className="mt-3 rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"
+            >
+              Cancel recording
+            </button>
+          )}
 
           {transcript && (
             <div className="mt-4 w-full rounded-xl bg-gray-50 border border-gray-200 px-3.5 py-2.5">
