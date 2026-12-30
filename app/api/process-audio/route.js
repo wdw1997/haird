@@ -4,6 +4,13 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@supabase/supabase-js'
 import { isQuotaExceeded, quotaReason, quotaMessage, consumeQuota, refundQuota } from '@/lib/quota'
 
+// Backend hard file-size limit (bytes), checked BEFORE any quota is consumed so an
+// oversized upload never costs the stylist a voice credit.
+// NOTE: this is a raw byte-size limit only — it is NOT a 180-second audio-duration
+// detection. If a hard audio *duration* cap is ever required server-side, it must be
+// added separately (e.g. by parsing the audio container's duration metadata).
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
 export async function POST(req) {
   const supabaseAdmin = getSupabaseAdmin()
 
@@ -38,10 +45,19 @@ export async function POST(req) {
     return Response.json({ error: 'No audio file received' }, { status: 400 })
   }
 
+  // Hard size limit BEFORE consumeQuota: reject here and never deduct a credit.
+  if (audioFile.size > MAX_AUDIO_BYTES) {
+    return Response.json({ error: 'Audio file is too large (max 15 MB).' }, { status: 413 })
+  }
+
+  // Tracks whether a voice credit was actually deducted, so every failure path can
+  // refund exactly once and never twice.
+  let quotaConsumed = false
   const spent = await consumeQuota(supabaseAdmin, stylist, 'voice')
   if (!spent.ok) {
     return Response.json({ error: quotaMessage(spent.reason, 'voice') }, { status: 403 })
   }
+  quotaConsumed = true
 
   try {
     let priorFormulasContext = ''
@@ -79,6 +95,24 @@ export async function POST(req) {
       ].join(' '),
     })
     const text = transcription.text
+
+    // Empty / blank transcription: refund the credit (only if we actually consumed
+    // one), then return 400 directly from here. Returning early keeps us OUT of the
+    // catch block, so the credit can never be refunded twice.
+    if (!text || !String(text).trim()) {
+      if (quotaConsumed) {
+        try {
+          await refundQuota(supabaseAdmin, stylist, 'voice')
+        } catch (refundErr) {
+          console.error('quota refund after empty transcription failed:', refundErr)
+        }
+        quotaConsumed = false
+      }
+      return Response.json(
+        { error: 'No speech detected in the recording — no quota was used. Please record again.' },
+        { status: 400 }
+      )
+    }
 
     const completion = await qwen.chat.completions.create({
       model: QWEN_MODEL,
@@ -136,7 +170,14 @@ ${priorFormulasContext ? `- ${priorFormulasContext}` : ''}`,
     })
   } catch (err) {
     console.error('process-audio failed:', err)
-    await refundQuota(supabaseAdmin, stylist, 'voice')
+    if (quotaConsumed) {
+      try {
+        await refundQuota(supabaseAdmin, stylist, 'voice')
+      } catch (refundErr) {
+        console.error('quota refund failed:', refundErr)
+      }
+      quotaConsumed = false
+    }
     return Response.json({ error: 'Could not process the recording — please try again.' }, { status: 500 })
   }
 }
