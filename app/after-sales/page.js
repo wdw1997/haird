@@ -120,7 +120,8 @@ function TicketDetail({ ticketId, onClose, onSaved }) {
       const res = await fetch(`/api/after-sales/${ticketId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ status, ownerNote, resolution }),
+        // Send status only when it changed: the API rejects same-status transitions.
+        body: JSON.stringify({ status: status === detail.ticket.status ? undefined : status, ownerNote, resolution }),
       })
       const json = await res.json()
       if (!res.ok) { setSaveError(json.error || 'Could not save the change.'); setSaving(false); return }
