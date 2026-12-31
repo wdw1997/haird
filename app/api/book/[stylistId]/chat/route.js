@@ -7,6 +7,7 @@ import { normalizeUsPhone } from '@/lib/phone'
 import { matchSimpleQuestion } from '@/lib/templates'
 import { redactCardNumbers } from '@/lib/redact'
 import { waitReply } from '@/lib/queue'
+import { detectAfterSalesIntent } from '@/lib/after-sales-keywords'
 
 export const dynamic = 'force-dynamic'
 const CHANNEL = 'web'
@@ -64,6 +65,12 @@ export async function POST(req, { params }) {
   if (!agreed) {
     return Response.json({ error: 'Please confirm you agree to receive text messages.' }, { status: 400 })
   }
+
+  // Batch 2: read-only after-sales signal. Pure keyword classification on the
+  // customer's inbound text — no DB writes, no AI call, no quota. It only gets
+  // attached to the final success response when an intent is detected, so for
+  // normal traffic the response JSON is byte-for-byte unchanged.
+  const afterSalesHint = detectAfterSalesIntent(message, { direction: 'inbound' })
 
   const { data: stylist } = await supabaseAdmin.from('stylists').select('*').eq('id', stylistId).maybeSingle()
   if (!stylist) {
@@ -182,5 +189,11 @@ export async function POST(req, { params }) {
     stylist_id: stylistId, client_id: matchedClientId, phone_number: historyKey, channel: CHANNEL, direction: 'outbound', body: reply,
   })
 
-  return Response.json({ reply, requested: !!bookingCreated, confirmed: !!bookingConfirmed, deposit: deposit || null })
+  return Response.json({
+    reply,
+    requested: !!bookingCreated,
+    confirmed: !!bookingConfirmed,
+    deposit: deposit || null,
+    ...(afterSalesHint.intent !== 'none' ? { afterSalesHint } : {}),
+  })
 }
