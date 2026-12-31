@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
+import AfterSalesEntry from './AfterSalesEntry'
 
 const inputStyle = { padding: 12, borderRadius: 8, border: '1px solid #ccc', width: '100%', fontSize: 15, boxSizing: 'border-box', background: '#fff' }
 const labelStyle = { fontWeight: 600, marginTop: 16, marginBottom: 6, display: 'block', fontSize: 14 }
@@ -865,6 +866,7 @@ export default function PublicBookingPage() {
       </div>
 
       <ManageBookingModal stylistId={stylistId} biz={biz} />
+      <AfterSalesEntry stylistId={stylistId} biz={biz} />
     </div>
   )
 }
