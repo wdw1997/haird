@@ -17,7 +17,7 @@ export async function GET(req) {
 
   try {
     const url = new URL(req.url)
-    const search = String(url.searchParams.get('search') || '').trim().slice(0, 80)
+    const search = String(url.searchParams.get('search') || '').replace(/[,()"\\]/g, ' ').trim().slice(0, 80)
     const status = String(url.searchParams.get('status') || '').trim()
     const type = String(url.searchParams.get('type') || '').trim()
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), PAGE_SIZE)
@@ -32,8 +32,11 @@ export async function GET(req) {
     if (TICKET_STATUSES.includes(status)) query = query.eq('status', status)
     if (isTicketType(type)) query = query.eq('ticket_type', type)
     if (search) {
+      // Phones are stored as +1XXXXXXXXXX, so match them on digits only.
+      const raw = String(url.searchParams.get('search') || '').trim()
+      const phone = /^[\d\s()+.-]+$/.test(raw) ? raw.replace(/\D/g, '') : search
       query = query.or(
-        `ticket_number.ilike.%${search}%,customer_name.ilike.%${search}%,phone_number.ilike.%${search}%,service_item.ilike.%${search}%`
+        `ticket_number.ilike.%${search}%,customer_name.ilike.%${search}%,phone_number.ilike.%${phone}%,service_item.ilike.%${search}%`
       )
     }
 
