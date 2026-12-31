@@ -597,9 +597,14 @@ function SettingsContent() {
         {/* Header */}
         <div className="mb-8 flex items-start justify-between">
           <div>
-            <Link href="/" className="text-[13px] text-mute hover:text-ink transition mb-3 inline-block">
-              &larr; Back to Home
-            </Link>
+            <div className="mb-3 flex items-center gap-4">
+              <Link href="/" className="text-[13px] text-mute hover:text-ink transition">
+                &larr; Back to Home
+              </Link>
+              <Link href="/after-sales" className="text-[13px] font-semibold text-oxblood hover:text-oxblood-dark transition">
+                After-sales
+              </Link>
+            </div>
             <h1 className="font-display text-[28px] font-semibold text-ink tracking-tight">Business Settings</h1>
           </div>
           <span className={`mt-1 shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${planType === 'free' ? 'bg-ink/5 text-mute' : 'bg-oxblood/10 text-oxblood'}`}>
