@@ -37,7 +37,7 @@ const card = 'rounded-xl border border-line bg-white p-5'
 const SKIPPED_KEY = 'onboarding_skipped'
 const RESUME_KEY = 'onboarding_resume'
 
-const BONUS_TEXT = '400 AI chat messages, 50 voice recordings and 30 confirmation texts'
+const BONUS_TEXT = '200 AI chat messages, 50 voice recordings and 20 confirmation texts'
 
 function daysLeft(trialEndsAt) {
   if (!trialEndsAt) return null
