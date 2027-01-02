@@ -637,7 +637,7 @@ function HomeContent() {
                 <li>• 50 AI Chat Replies</li>
                 <li>• 5 Voice Notes</li>
                 <li>• 2 Booking Confirmation Texts</li>
-                <li>• Connect Google Calendar to unlock 400 / 50 / 30</li>
+                <li>• Connect Google Calendar to unlock 200 / 50 / 20</li>
                 <li>• Booking page, calendar &amp; client list stay free</li>
               </ul>
               <Link href="/login" className="block text-center w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-medium hover:bg-zinc-200 transition">
